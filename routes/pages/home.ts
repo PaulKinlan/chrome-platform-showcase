@@ -254,7 +254,7 @@ export async function renderIndex(channels: Channels): Promise<string> {
           <li>Commits one feature at a time to <code>main</code>; Cloudflare Workers Builds deploys straight from GitHub.</li>
           <li>Automated browser verification, conformance suites, and human review keep demos working across desktop and mobile.</li>
         </ol>
-        <p class="colophon-note">Source repository: <a href="https://github.com/PaulKinlan/chrome-platform-showcase" target="_blank" rel="noopener">PaulKinlan/chrome-platform-showcase</a>. Rollout ranges come from ChromeStatus and Chromium Dash.</p>
+        <p class="colophon-note">Part of the Web Platform Observatory alongside <a href="https://chromestatuslite.com" target="_blank" rel="noopener">ChromeStatusLite</a>, <a href="https://timetostable.com" target="_blank" rel="noopener">Time to Stable</a>, <a href="https://iwanttouse.com" target="_blank" rel="noopener">iwanttouse.com</a>, and <a href="https://gendn.dev" target="_blank" rel="noopener">gendn</a> (reference docs for Chrome APIs not yet on MDN). Source repository: <a href="https://github.com/PaulKinlan/chrome-platform-showcase" target="_blank" rel="noopener">PaulKinlan/chrome-platform-showcase</a>. Rollout ranges come from ChromeStatus and Chromium Dash.</p>
       </div>
     </section>
 

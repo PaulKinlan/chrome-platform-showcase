@@ -14,6 +14,7 @@ import { handleFrictionRoute } from "./friction.ts";
 import { handleDemoTelemetryRoute } from "./demo-telemetry.ts";
 import { handleFedCmWellKnownRoute } from "./fedcm-well-known.ts";
 import { handleIndexRoute } from "./index.ts";
+import { handleLlmsRoute } from "./llms.ts";
 import { handleProfileTelemetryRoute } from "./profile-telemetry.ts";
 import { handlePublicRoute } from "./public.ts";
 import { handleEchoSocketRoute } from "./echo-socket.ts";
@@ -39,6 +40,7 @@ const routes: RouteHandler[] = [
   handleFrictionRoute,
   handleCategoriesRoute,
   handleFaviconRoute,
+  handleLlmsRoute,
   handleEchoSocketRoute,
   handlePublicRoute,
   handleProfileTelemetryRoute,

@@ -150,7 +150,7 @@ async function injectGendnReference(
   const featureRoute = `/${release}/${segments[0]}/`;
   if (!(await gendnRoutes()).has(featureRoute)) return html;
 
-  const referenceUrl = `https://gendn.paulkinlan-ea.deno.net${featureRoute}`;
+  const referenceUrl = `https://gendn.dev${featureRoute}`;
   const block = `<section class="gendn-reference" aria-labelledby="gendn-reference-title">
     <h2 id="gendn-reference-title">implementation reference</h2>
     <p>Need the exact API surface, compatibility boundaries, errors, lifecycle, and source links? <a href="${
