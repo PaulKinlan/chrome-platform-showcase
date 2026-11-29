@@ -47,6 +47,7 @@ export function renderSiteFooter(): string {
     <div class="site-footer-meta">
       <strong class="site-footer-title">Chrome Platform Showcase</strong>
       <span>Made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a> &middot; Data from <a href="https://chromestatus.com/" target="_blank" rel="noopener">ChromeStatus</a> &amp; <a href="https://chromiumdash.appspot.com/" target="_blank" rel="noopener">Chromium Dash</a></span>
+      <span>Web Platform Observatory: <a href="https://chromestatuslite.com" target="_blank" rel="noopener">ChromeStatusLite</a> &middot; <a href="https://timetostable.com" target="_blank" rel="noopener">Time to Stable</a> &middot; <a href="https://iwanttouse.com" target="_blank" rel="noopener">iwanttouse.com</a> &middot; <a href="https://gendn.dev" target="_blank" rel="noopener">gendn</a></span>
     </div>
     <nav class="site-footer-links" aria-label="Footer">
       <a href="/features">Catalogue</a>
@@ -54,6 +55,7 @@ export function renderSiteFooter(): string {
       <a href="/experiments/">Experiments</a>
       <a href="/friction/">Friction</a>
       <a href="/conformance/run-all/">Conformance</a>
+      <a href="/llms.txt">llms.txt</a>
       <a href="https://github.com/PaulKinlan/chrome-platform-showcase" target="_blank" rel="noopener">GitHub &nearr;</a>
     </nav>
   </footer>`;
