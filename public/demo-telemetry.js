@@ -318,6 +318,12 @@
 
   const supportStates = new Set(["supported", "flag", "unsupported", "denied", "error"]);
 
+  // Calls made before this deferred script ran were queued by the inline stub
+  // that routes/release.ts injects into <head>; replay them below.
+  const early = Array.isArray(window.showcaseTelemetry?._queue)
+    ? window.showcaseTelemetry._queue
+    : [];
+
   window.showcaseTelemetry = Object.assign(window.showcaseTelemetry || {}, {
     track,
     // Record the outcome of a demo's capability check for the exact API it demonstrates, e.g.
@@ -345,4 +351,10 @@
       schedule();
     },
   });
+  delete window.showcaseTelemetry._queue;
+  for (const [method, args] of early.splice(0)) {
+    try {
+      window.showcaseTelemetry[method]?.(...args);
+    } catch {}
+  }
 })();

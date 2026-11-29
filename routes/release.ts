@@ -86,12 +86,31 @@ const MIME: Record<string, string> = {
   woff2: "font/woff2",
 };
 
-function injectDemoTelemetry(html: string): string {
-  if (html.includes("/public/demo-telemetry.js")) return html;
-  const script = '<script src="/public/demo-telemetry.js" defer></script>';
-  return html.includes("</head>")
-    ? html.replace("</head>", `  ${script}\n</head>`)
-    : `${html}\n${script}`;
+// The collector loads with `defer`, so it runs after every inline <script> in the
+// body. A demo that calls `showcaseTelemetry?.support()` or `.assert()` from its
+// load-time probe used to call nothing: those events were silently dropped. This
+// stub, injected first in <head>, queues the calls; demo-telemetry.js replays the
+// queue (`_queue`) when it loads. Return values match the real methods.
+export const TELEMETRY_STUB =
+  '<script data-telemetry-stub>window.showcaseTelemetry=window.showcaseTelemetry||(function(q){return{_queue:q,track:function(){q.push(["track",arguments])},support:function(a,s){q.push(["support",arguments]);return s},assert:function(i,c){q.push(["assert",arguments]);return Boolean(c)},flush:function(){}}})([]);</script>';
+const TELEMETRY_SCRIPT = '<script src="/public/demo-telemetry.js" defer></script>';
+// Match the script tag itself, not any mention of the path (two demos list it as
+// an <option value>, which used to suppress injection entirely).
+const TELEMETRY_TAG = /<script\b[^>]*\bsrc=["']\/public\/demo-telemetry\.js["']/i;
+
+export function injectDemoTelemetry(html: string): string {
+  let out = html;
+  if (!TELEMETRY_TAG.test(out)) {
+    out = out.includes("</head>")
+      ? out.replace("</head>", `  ${TELEMETRY_SCRIPT}\n</head>`)
+      : `${out}\n${TELEMETRY_SCRIPT}`;
+  }
+  if (out.includes("data-telemetry-stub")) return out;
+  const head = /<head\b[^>]*>/i.exec(out);
+  return head
+    ? out.slice(0, head.index + head[0].length) + `\n  ${TELEMETRY_STUB}` +
+      out.slice(head.index + head[0].length)
+    : `${TELEMETRY_STUB}\n${out}`;
 }
 
 const fileExistsCache = new Map<string, boolean>();
