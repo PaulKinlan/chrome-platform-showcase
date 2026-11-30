@@ -54,7 +54,7 @@
   <header class="lede-block">
     <p class="eyebrow">v157 · css · alignment · migration</p>
     <h1>Serialization contract</h1>
-    <p class="lede">The aliasing cuts both ways: once these keywords ship, <em>either</em> spelling serializes as <code>flow-start</code>/<code>flow-end</code> &mdash; including in <code>getComputedStyle</code>. Code that does <code>style.justifyContent === "flex-start"</code> silently stops matching. This page round-trips every spelling through the CSSOM in your browser and runs the audit that finds the comparisons at risk.</p>
+    <p class="lede">The aliasing cuts both ways: once these keywords ship, <em>either</em> spelling computes to <code>flow-start</code>/<code>flow-end</code>, so <code>getComputedStyle(el).justifyContent</code> reads <code>flow-start</code> after you set <code>flex-start</code>. The specified value on <code>el.style</code> keeps your spelling. Code that compares the computed value with <code>"flex-start"</code> silently stops matching. This page round-trips every spelling through the CSSOM in your browser and runs the audit that finds the comparisons at risk.</p>
   </header>
 
   <div class="note" id="support-note" role="status">Probing this browser&hellip;</div>
@@ -83,9 +83,9 @@
   <section>
     <h2>the contract, and the fix</h2>
     <pre tabindex="0"><code>el.style.justifyContent = "flex-start";
-el.style.justifyContent;
-// pre-157:  "flex-start"
-// post:     "flow-start"   ← the breaking read
+el.style.justifyContent;                 // "flex-start" (specified: your spelling)
+getComputedStyle(el).justifyContent;     // old: "flex-start"
+                                         // new: "flow-start"   ← the breaking read
 
 // brittle:
 if (getComputedStyle(el).justifyContent === "flex-start") { … }
@@ -96,6 +96,12 @@ if (v === "flex-start" || v === "flow-start") { … }
 
 // or test behaviour, not strings:
 if (CSS.supports("justify-content", "flow-start")) { /* new regime */ }</code></pre>
+  </section>
+
+  <section aria-labelledby="findings-158">
+    <h2 id="findings-158">Findings: Chrome 158 and 159</h2>
+    <p>Tested on Chrome for Testing 158.0.8127.36 and 159.0.8154.33 (Linux, headless, via Playwright, no flags), 2026-11-30. The aliasing lives in the computed value only: <code>el.style.justifyContent</code> stays <code>"flex-start"</code>, and <code>getComputedStyle(el).justifyContent</code> reads <code>"flow-start"</code>. WPT <code>css-align/parsing</code> expects exactly that. In the audit, the specified-value comparison keeps matching and the computed-value comparison breaks.</p>
+    <p><strong>Bug fixed on this run:</strong> the page decided the regime from the specified value, so Chrome 158 was labelled &ldquo;mixed state, serialization flag off&rdquo; although both halves ship. It now reads the computed value. The feature conformance assertion <code>flex-start-serializes-as-flow-start</code> expects the alias in the specified value and fails here; it is flagged for a human and left unchanged.</p>
   </section>
 
   <section>
@@ -134,7 +140,9 @@ if (CSS.supports("justify-content", "flow-start")) { /* new regime */ }</code></
       const specified = host.style.getPropertyValue("justify-content");
       const computed = getComputedStyle(host).justifyContent;
       if (c.assign.indexOf("flow-") === 0 && specified) anyFlowAccepted = true;
-      if (c.assign.indexOf("flex-") === 0 && specified.indexOf("flow-") === 0) newRegime = true;
+      // The aliasing shows up in the COMPUTED value. The specified value keeps the author's
+      // spelling (WPT css-align/parsing: test_valid_value("align-content", "flex-start")).
+      if (c.assign.indexOf("flex-") === 0 && computed.indexOf("flow-") === 0) newRegime = true;
       const tr = document.createElement("tr");
       const th = document.createElement("th");
       th.scope = "row";
@@ -149,9 +157,9 @@ if (CSS.supports("justify-content", "flow-start")) { /* new regime */ }</code></
       tr.appendChild(tdC);
       const tdV = document.createElement("td");
       tdV.textContent = !specified
-        ? "not parsed here — pre-157 engine"
+        ? "not parsed here — engine predates the keywords"
         : (c.assign.indexOf("flex-") === 0
-          ? (specified.indexOf("flow-") === 0 ? "ALIASED: flex-* reads back as flow-* — the new contract" : "legacy serialization: reads back as written")
+          ? (computed.indexOf("flow-") === 0 ? "ALIASED: computes to flow-* (the specified value keeps your spelling)" : "legacy serialization: reads back as written")
           : "reads back as written");
       tr.appendChild(tdV);
       body.appendChild(tr);
@@ -163,10 +171,10 @@ if (CSS.supports("justify-content", "flow-start")) { /* new regime */ }</code></
   const state = roundTrip();
   const note = document.getElementById("support-note");
   note.textContent = state.newRegime
-    ? "This browser is on the NEW serialization regime: flex-start/flex-end read back as flow-start/flow-end. Any string comparison against the old spelling is now broken — run the audit below to see the shape of the breakage."
+    ? "This browser is on the NEW serialization regime: flex-start/flex-end compute to flow-start/flow-end, while el.style keeps the spelling you wrote. A string comparison of the computed value against the old spelling is now broken; run the audit below to see which checks break."
     : (state.anyFlowAccepted
-      ? "Mixed state: this browser parses flow-start/flow-end but still serializes flex-* as written — the CSSFlowStartAndEndSerialization flag is off. Both spellings work; comparisons keep matching until the serialization half ships."
-      : "This browser is on the pre-157 regime: flow-* is dropped and flex-* reads back as written, as the table shows. The new regime needs Chrome 157+/Canary with --enable-blink-features=CSSFlowStartAndEnd,CSSFlowStartAndEndSerialization or --enable-experimental-web-platform-features. The audit below still runs — it evaluates both regimes side by side.");
+      ? "Mixed state: this browser parses flow-start/flow-end but flex-* still computes as written — the CSSFlowStartAndEndSerialization flag is off. Both spellings work; comparisons keep matching until the serialization half ships."
+      : "This browser predates the keywords: flow-* is dropped and flex-* reads back as written, as the table shows. Chrome 158 has both halves on by default; older builds need --enable-blink-features=CSSFlowStartAndEnd,CSSFlowStartAndEndSerialization or --enable-experimental-web-platform-features. The audit below still runs — it evaluates both regimes side by side.");
   window.showcaseTelemetry?.assert("serialization-roundtrip-ran", true, { newRegime: state.newRegime, anyFlowAccepted: state.anyFlowAccepted });
 
   document.getElementById("rerun").addEventListener("click", function () {
@@ -196,8 +204,8 @@ if (CSS.supports("justify-content", "flow-start")) { /* new regime */ }</code></
     }
     host.remove();
     lines.push("", state.newRegime
-      ? broken + " comparison(s) broke under the new regime in this browser — the migrated includes() pattern is the fix."
-      : "On this pre-157 engine every legacy comparison still matches; the BREAKS lines appear once flex-* serializes as flow-*. The migrated pattern is already safe on both regimes.");
+      ? broken + " comparison(s) broke under the new regime in this browser. The specified-value check still matches because el.style keeps your spelling; the computed-value check is the one that breaks. The migrated includes() pattern is the fix."
+      : "On this engine every legacy comparison still matches; the BREAKS lines appear once flex-* serializes as flow-*. The migrated pattern is already safe on both regimes.");
     document.getElementById("audit-readout").textContent = lines.join("\n");
     window.showcaseTelemetry?.assert("serialization-audit-ran", true, { broken: broken, newRegime: state.newRegime });
   });
