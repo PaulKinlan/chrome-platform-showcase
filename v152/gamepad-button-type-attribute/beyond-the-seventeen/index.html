@@ -28,6 +28,7 @@
     .facts dt { font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; color: var(--text-muted); }
     .facts dd { margin: var(--space-1) 0 0; font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); }
     output { display: block; border: 2px solid var(--border-black); background: var(--bg-stone); color: var(--text-charcoal); padding: var(--space-3); font-size: 0.9rem; }
+    .flag-note { background: var(--bg-stone); color: var(--text-black); border: 2px solid var(--border-black); border-left: 6px solid var(--accent-blue); padding: var(--space-3) var(--space-4); margin: var(--space-4) 0; font-size: 0.88rem; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -38,6 +39,19 @@
     <h1>Past the end of the map</h1>
     <p class="lede">An application that wants to use a trackpad or a back paddle has exactly one clue: the device id string. This page builds the lookup table that clue forces you to write, runs it against a set of real id strings, and counts how often it is wrong.</p>
   </header>
+  <div class="flag-note" role="note">
+    <strong>Behind a flag.</strong> <code>GamepadButton.type</code> is a Blink runtime feature with status &ldquo;experimental&rdquo;. To run it: enable <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=GamepadButtonTypes</code>. Measured on Chrome for Testing 158.0.8127.36 (2026-12-01): either one adds <code>type</code> to <code>GamepadButton.prototype</code>; without them it is absent. This browser: <span data-type-probe>checking&hellip;</span>
+  </div>
+  <script>
+    (() => {
+      const has = typeof GamepadButton === "function" && "type" in GamepadButton.prototype;
+      for (const el of document.querySelectorAll("[data-type-probe]")) {
+        el.textContent = has ? "type is on GamepadButton.prototype (flag on)." : "type is not on GamepadButton.prototype (flag off, or not supported).";
+      }
+      window.showcaseTelemetry?.support("GamepadButton.prototype.type", has ? "supported" : "flag", {});
+    })();
+  </script>
+
 
   <section class="stage" aria-labelledby="table-title">
     <h2 id="table-title">The lookup table, as an application would write it</h2>
@@ -83,9 +97,14 @@ const table = buildTableFromIdStrings();       // maintained by hand, forever
 const rule = table.find((entry) =&gt; gamepad.id.includes(entry.match));
 const name = rule?.buttons[index] ?? `button ${index}`;
 
-// With the addition.
-const name = gamepad.buttons[index].type ?? `button ${index}`;</code></pre>
-    <p class="note">The fallback does not go away — a button the browser has no name for still needs one from somewhere. What goes away is the table, and with it the class of bug where a controller released after your last deploy is silently mis-labelled rather than unlabelled.</p>
+// With the addition: a classification, not a name.
+// type is "standard" (one of the 17 agreed slots), "non-standard"
+// (no known role), or "trackpad" (a clickable trackpad surface).
+const type = gamepad.buttons[index].type;          // undefined without the flag
+const name = type === "trackpad" ? "trackpad"
+  : type === "standard" ? STANDARD_NAMES[index]
+  : rule?.buttons[index] ?? `button ${index}`;     // paddles still need the table</code></pre>
+    <p class="note">The table does not go away. <code>type</code> has three values in the spec proposal (<a href="https://github.com/w3c/gamepad/pull/196" target="_blank" rel="noopener">w3c/gamepad#196</a>) and Chromium's IDL: <code>"standard"</code>, <code>"non-standard"</code> and <code>"trackpad"</code>. It finds a trackpad on any controller and tells a real standard slot from a filler, but a back paddle, a mute key and a capture key are all just <code>"non-standard"</code>. Naming those still needs the lookup table; what <code>type</code> removes is the trackpad rows and the guess about which of the first 17 slots are real.</p>
   </section>
 
   <section><h2>see also</h2><ul>
@@ -202,22 +221,22 @@ const name = gamepad.buttons[index].type ?? `button ${index}`;</code></pre>
     {
       question: 'Where does the name come from?',
       table: 'A substring match against free text the device happens to report.',
-      type: 'The browser, which already knows what it connected to.',
+      type: 'The browser classifies each button as "standard", "non-standard" or "trackpad". It never gives a name like "paddle 1".',
     },
     {
       question: 'What happens with an unknown controller?',
       table: 'Nothing matches, so every extra button is a number — or worse, a near-miss substring matches the wrong rule.',
-      type: 'The buttons the browser recognises are named; the rest are undefined, which is a smaller and more honest gap.',
+      type: 'Trackpads are still found and standard slots still marked; paddles and other extras come back as "non-standard", so they stay numbers unless a table names them.',
     },
     {
       question: 'Who maintains it?',
       table: 'You, per device, per operating system, per browser, forever.',
-      type: 'Nobody in your application.',
+      type: 'You still maintain names for non-standard buttons; the trackpad rows can go.',
     },
     {
       question: 'How does it fail?',
       table: 'Silently and confidently — a wrong label looks exactly like a right one.',
-      type: 'Visibly: the property is absent or undefined, and your fallback runs.',
+      type: 'Without the flag the property is absent (undefined) and your fallback runs; with it, the value is always one of three enum strings.',
     },
   ];
 
@@ -251,10 +270,12 @@ const name = gamepad.buttons[index].type ?? `button ${index}`;</code></pre>
     const lines = pads.map((pad) => {
       const rule = apply(rules, pad.id);
       const extra = Math.max(0, pad.buttons.length - 17);
-      const typed = [...pad.buttons].filter((button) => 'type' in button).length;
+      const types = [...pad.buttons].map((button) => ('type' in button ? button.type : null));
+      const counts = types.reduce((acc, t) => { if (t) acc[t] = (acc[t] || 0) + 1; return acc; }, {});
+      const typed = types.filter(Boolean).length;
       return `#${pad.index} "${pad.id}" — ${extra} button(s) past the standard mapping; the table ${
         rule ? `matched on "${rule.match}"` : 'has no rule for it'
-      }; the browser ${typed > 0 ? `names ${typed} of them itself` : 'names none of them'}.`;
+      }; ${typed > 0 ? `button.type reports ${Object.entries(counts).map(([t, n]) => `${n} "${t}"`).join(', ')}` : 'button.type is not available (flag off)'}.`;
     });
     document.getElementById('live-detail').textContent = lines.join(' ');
     console.log(`${LOG} live pads=${pads.length}`);
