@@ -151,13 +151,14 @@
   <header class="lede-block">
     <p class="eyebrow">v160 · track b · boundary experiment</p>
     <h1>Which remote desktop members does this build read, and which check fires first?</h1>
-    <p class="lede">Chrome has two client extensions for remote desktop clients: the older <code>remoteDesktopClientOverride</code> (origin + <code>sameOriginWithAncestors</code>) and the newer <code>remoteClientDataJSON</code> (the client supplies the whole <code>clientDataJSON</code>). Both are gated by the same <code>WebAuthenticationRemoteDesktopAllowedOrigins</code> policy. This page asks a falsifiable question: <strong>for each member, does Blink read it, and when several things are wrong with a request, which error does the page see?</strong> Every probe uses a throwing getter or an RP ID this page cannot claim, so none of them shows a passkey prompt.</p>
+    <p class="lede">Chrome has two client extensions for remote desktop clients: the older <code>remoteDesktopClientOverride</code> (origin + <code>sameOriginWithAncestors</code>) and the newer <code>remoteClientDataJSON</code> (the client supplies the whole <code>clientDataJSON</code>). Both are gated by the same <code>WebAuthenticationRemoteDesktopAllowedOrigins</code> policy. This page asks a falsifiable question: <strong>for each member, does Blink read it, and when several things are wrong with a request, which error does the page see?</strong> The member-read probes stop option conversion with a throwing getter, so they never reach an authenticator. The rows that send a full override request are opt-in: if your administrator has allowed this origin, the override makes the RP ID valid and Chrome can show a real passkey prompt.</p>
   </header>
 
   <div class="flag-banner" id="support-banner" role="status" aria-live="polite">Press &ldquo;Run probe matrix&rdquo; to test this browser.</div>
 
   <section class="stage" aria-labelledby="demo-heading">
     <h2 id="demo-heading">Live demo</h2>
+    <label class="choice"><input type="checkbox" id="allow-prompt"> <span>Also send full override requests (can show a passkey prompt if policy allows this origin; each is aborted after 4 seconds)</span></label>
     <div class="controls">
       <button type="button" id="run-btn">Run probe matrix</button>
     </div>
@@ -179,7 +180,7 @@
     "sameOriginWithAncestors": false
   }
 }</textarea>
-      <span class="hint">Sent to <code>create()</code> with RP ID <code>remote-host.example</code>. If the override is ignored the request fails the RP ID check, so no prompt appears.</span>
+      <span class="hint">Sent to <code>create()</code> with RP ID <code>remote-host.example</code>, aborted after 4 seconds. If the override is ignored the request fails the RP ID check and no prompt appears; if policy allows this origin, a real passkey prompt can appear.</span>
     </div>
     <div class="controls"><button type="button" id="custom-btn" class="secondary">Send custom request</button></div>
     <div class="readout" id="custom-out" role="status" aria-live="polite">No custom request sent.</div>
@@ -238,6 +239,7 @@
 <script>
   // --- demo ---
   const STOP = Symbol("stop");
+  const RECORD = Symbol("record"); // log the read, return undefined, keep converting
 
   function tracedExtensions(members, log) {
     const extensions = {};
@@ -247,31 +249,42 @@
         get() {
           log.push(name);
           if (value === STOP) throw new Error("probe-stop:" + name);
-          return value;
+          return value === RECORD ? undefined : value;
         },
       });
     }
     return extensions;
   }
 
-  function publicKey(rpId, extensions, kind) {
+  function publicKey(rpId, extensions, kind, stopAfterExtensions) {
     const challenge = crypto.getRandomValues(new Uint8Array(32));
     if (kind === "get") {
-      return { publicKey: { challenge, rpId, allowCredentials: [], timeout: 5000, extensions } };
+      return { publicKey: { challenge, rpId, allowCredentials: [], timeout: 4000, extensions } };
     }
-    return { publicKey: {
+    const options = {
       challenge,
       rp: { id: rpId, name: "probe" },
       user: { id: new Uint8Array(16), name: "probe", displayName: "probe" },
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-      timeout: 5000,
+      timeout: 4000,
       extensions,
-    } };
+    };
+    // WebIDL reads members in lexicographic order, so pubKeyCredParams comes
+    // after extensions: throwing here ends conversion once every extension
+    // member has been read, before any request leaves the renderer.
+    Object.defineProperty(options, "pubKeyCredParams", {
+      enumerable: true,
+      get() {
+        if (stopAfterExtensions) throw new Error("probe-stop:pubKeyCredParams");
+        return [{ type: "public-key", alg: -7 }];
+      },
+    });
+    return { publicKey: options };
   }
 
-  async function runCase({ kind = "create", rpId = "remote-host.example", members }) {
+  async function runCase({ kind = "create", rpId = "remote-host.example", members, stopAfterExtensions = false }) {
     const log = [];
-    const options = publicKey(rpId, tracedExtensions(members, log), kind);
+    const options = publicKey(rpId, tracedExtensions(members, log), kind, stopAfterExtensions);
+    options.signal = AbortSignal.timeout(4000);
     try {
       await navigator.credentials[kind](options);
       return { read: log, outcome: "resolved (a credential was returned)" };
@@ -284,12 +297,12 @@
 
   const OVERRIDE = { origin: "https://remote-host.example", sameOriginWithAncestors: true };
   const CASES = [
-    { id: "read-both", label: "Which members are read (both getters throw)", members: { remoteClientDataJSON: STOP, remoteDesktopClientOverride: STOP }, onlyRead: true },
-    { id: "override", label: "create(): override, RP ID not claimable", members: { remoteDesktopClientOverride: OVERRIDE } },
+    { id: "read-both", label: "Which members are read (stops before any request)", members: { remoteClientDataJSON: RECORD, remoteDesktopClientOverride: RECORD }, stopAfterExtensions: true },
+    { id: "override", label: "create(): override, RP ID not claimable without policy", members: { remoteDesktopClientOverride: OVERRIDE }, mayPrompt: true },
     { id: "missing-same", label: "create(): override missing sameOriginWithAncestors", members: { remoteDesktopClientOverride: { origin: OVERRIDE.origin } } },
     { id: "missing-origin", label: "create(): override missing origin", members: { remoteDesktopClientOverride: { sameOriginWithAncestors: true } } },
-    { id: "client-data", label: "create(): remoteClientDataJSON", members: { remoteClientDataJSON: JSON.stringify({ type: "webauthn.create", challenge: "AAAA", origin: OVERRIDE.origin, crossOrigin: false }) } },
-    { id: "get-override", label: "get(): override, empty allow list", kind: "get", members: { remoteDesktopClientOverride: OVERRIDE } },
+    { id: "client-data", label: "create(): remoteClientDataJSON", mayPrompt: true, members: { remoteClientDataJSON: JSON.stringify({ type: "webauthn.create", challenge: "AAAA", origin: OVERRIDE.origin, crossOrigin: false }) } },
+    { id: "get-override", label: "get(): override, empty allow list", kind: "get", mayPrompt: true, members: { remoteDesktopClientOverride: OVERRIDE } },
   ];
 
   const body = document.getElementById("matrix-body");
@@ -313,7 +326,9 @@
       const row = document.createElement("tr");
       row.innerHTML = "<th scope=\"row\">" + escapeHTML(c.label) + "</th><td>…</td><td>running</td>";
       body.append(row);
-      const r = await runCase(c);
+      const r = c.mayPrompt && !document.getElementById("allow-prompt").checked
+        ? { read: [], outcome: "skipped: tick the box above to send this request", skipped: true }
+        : await runCase(c);
       results[c.id] = r;
       row.children[1].textContent = r.read.length ? r.read.join(" → ") : "(none)";
       row.children[2].textContent = r.outcome;
@@ -326,7 +341,7 @@
       ", <code>remoteClientDataJSON</code> " + (clientDataRead ? "yes" : "no") + ".";
     summary.dataset.state = overrideRead ? "pass" : "fail";
     summary.textContent = overrideRead
-      ? "Override parsed. First error for an unclaimable RP ID: " + results.override.outcome.split(":")[0] + "."
+      ? "Override parsed." + (results.override.skipped ? " Tick the box to see which check a full request hits first." : " First outcome for the override request: " + results.override.outcome.split(":")[0] + ".")
       : "Override not parsed: every case ran as an ordinary request from " + location.origin + ".";
     window.showcaseTelemetry?.support("AuthenticationExtensionsClientInputs.remoteDesktopClientOverride", overrideRead ? "supported" : "flag", { clientDataRead });
     window.showcaseTelemetry?.assert("probe-matrix-complete", Object.keys(results).length === CASES.length, { read: readOrder.join(",") });
