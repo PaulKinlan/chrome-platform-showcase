@@ -43,6 +43,10 @@
       <h3><a href="./lifecycle-edges/">Lifecycle edges: connecting, failed, closed</a></h3>
       <p>The method steps' branches, run for real: a call while connecting waits, a call on a failed session rejects with <code>InvalidStateError</code>, a call with the wrong <code>this</code> returns a <code>TypeError</code>-rejected promise, and stats survive <code>close()</code>. The first three need no server.</p>
     </li>
+    <li class="demo-card">
+      <h3><a href="./worker-sampler/">Worker sampler: does a busy main thread stall your stats?</a></h3>
+      <p>Composition with Web Workers: poll <code>getStats()</code> on the main thread and in a dedicated worker at once, freeze the main thread for a second, and compare the largest gap between samples. On Chrome 160 the main thread's gap grew to about 1.1 s; the worker's stayed at the 100 ms interval.</p>
+    </li>
   </ol></section>
 
   <section><h2>why it shipped</h2>
@@ -61,7 +65,7 @@ const stats = await transport.getStats();
 //   rttVariation: 12.485,       // ms
 //   minRtt: 0.117,              // ms  (RFC 9002 §5.2)
 //   estimatedSendRate: 42625692,// bits/s, or null when there is no estimate
-//   datagrams: { droppedIncoming: 32, expiredOutgoing: 0, lostOutgoing: 0 }
+//   datagrams: { droppedIncoming: 32, expiredIncoming: 0, expiredOutgoing: 0, lostOutgoing: 0 }
 // }
 
 // State rules (spec method steps):
@@ -71,31 +75,49 @@ const stats = await transport.getStats();
   </section>
 
   <section id="local-server"><h2>run your own echo server (for the live concepts)</h2>
-    <p>This showcase has no HTTP/3 server of its own, and many networks block QUIC to public servers. A local echo server takes a few lines of Deno (2.x, unstable QUIC API) plus a short-lived ECDSA certificate that Chrome accepts through <code>serverCertificateHashes</code>. This is the exact setup the concept pages were verified against.</p>
+    <p>This showcase has no HTTP/3 server of its own, and many networks block QUIC to public servers. A local echo server takes about 40 lines of Python with <a href="https://github.com/aiortc/aioquic" target="_blank" rel="noopener">aioquic</a> plus a short-lived ECDSA certificate that Chrome accepts through <code>serverCertificateHashes</code>. This is the setup every concept page was re-verified against on Chrome for Testing 160.0.8195.4 (aioquic 1.9.2, 2026-12-02). The earlier recipe used Deno's unstable QUIC API; the project no longer uses Deno, so it was replaced.</p>
     <pre tabindex="0"><code># 1. A ≤14-day ECDSA P-256 cert, and its SHA-256 hash in base64
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
   -keyout key.pem -out cert.pem -days 10 -nodes -subj "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 openssl x509 -in cert.pem -outform der | openssl dgst -sha256 -binary | base64
 
-# 2. wt-echo.ts — echoes datagrams and bidirectional streams
-// A dropped client must not take the server down with it:
-addEventListener("unhandledrejection", (e) => e.preventDefault());
-const cert = Deno.readTextFileSync("cert.pem"), key = Deno.readTextFileSync("key.pem");
-const listener = new Deno.QuicEndpoint({ hostname: "127.0.0.1", port: 4499 })
-  .listen({ cert, key, alpnProtocols: ["h3"] });
-for await (const incoming of listener) {
-  (async () => {
-    const wt = await Deno.upgradeWebTransport(await incoming.accept());
-    await wt.ready;
-    const r = wt.datagrams.readable.getReader(), w = wt.datagrams.writable.getWriter();
-    (async () => { for (;;) { const { value, done } = await r.read(); if (done) break; await w.write(value); } })().catch(() => {});
-    for await (const bs of wt.incomingBidirectionalStreams) bs.readable.pipeTo(bs.writable).catch(() => {});
-  })().catch(() => {});
-}
+# 2. wt_echo.py — echoes datagrams and bidirectional streams
+import asyncio
+from aioquic.asyncio import QuicConnectionProtocol, serve
+from aioquic.h3.connection import H3_ALPN, H3Connection
+from aioquic.h3.events import HeadersReceived, DatagramReceived, WebTransportStreamDataReceived
+from aioquic.quic.configuration import QuicConfiguration
+from aioquic.quic.events import ProtocolNegotiated
+
+class WTEcho(QuicConnectionProtocol):
+    h3 = None
+    def quic_event_received(self, event):
+        if isinstance(event, ProtocolNegotiated):
+            self.h3 = H3Connection(self._quic, enable_webtransport=True)
+        if self.h3 is None:
+            return
+        for ev in self.h3.handle_event(event):
+            if isinstance(ev, HeadersReceived):
+                h = dict(ev.headers)
+                ok = h.get(b":method") == b"CONNECT" and h.get(b":protocol") == b"webtransport"
+                self.h3.send_headers(ev.stream_id, [(b":status", b"200" if ok else b"404")], end_stream=not ok)
+            elif isinstance(ev, DatagramReceived):
+                self.h3.send_datagram(ev.stream_id, ev.data)
+            elif isinstance(ev, WebTransportStreamDataReceived):
+                self._quic.send_stream_data(ev.stream_id, ev.data, end_stream=ev.stream_ended)
+        self.transmit()
+
+async def main():
+    cfg = QuicConfiguration(alpn_protocols=H3_ALPN, is_client=False, max_datagram_frame_size=65536)
+    cfg.load_cert_chain("cert.pem", "key.pem")
+    await serve("127.0.0.1", 4499, configuration=cfg, create_protocol=WTEcho)
+    await asyncio.Future()
+
+asyncio.run(main())
 
 # 3. run it, then paste https://127.0.0.1:4499/ and the hash into a concept page
-deno run --unstable-net --allow-net --allow-read wt-echo.ts</code></pre>
+python3 -m venv .venv &amp;&amp; .venv/bin/pip install aioquic &amp;&amp; .venv/bin/python wt_echo.py</code></pre>
     <p>The endpoint fields remember your values for the browser tab, and accept <code>?url=…&amp;hash=…</code> in the page address.</p>
   </section>
 
@@ -130,6 +152,12 @@ deno run --unstable-net --allow-net --allow-read wt-echo.ts</code></pre>
       {"datagrams":{"droppedIncoming":32,"expiredOutgoing":0,"lostOutgoing":0},"estimatedSendRate":42625692,
        "minRtt":0.117,"rttVariation":12.485,"smoothedRtt":8.33}; expiredIncoming absent in that result.
       Public echo.webtransport.day:4433 unreachable from this sandbox (QUIC blocked by proxy).
+    Re-verified 2026-12-02 (daily build): Chrome for Testing 160.0.8195.4, no flags, branch 8195 has
+      WebTransportStats "stable"; getStats() present in window and dedicated workers; members
+      datagrams{droppedIncoming, expiredIncoming, expiredOutgoing, lostOutgoing}, estimatedSendRate,
+      minRtt, rttVariation, smoothedRtt. 158 (8127) and 159 (8154): status "experimental".
+      Server: aioquic 1.9.2 (Deno removed from the project).
+    (6) composition = worker-sampler (Web Workers x long tasks)
     Portfolio: (1) basic = stats-snapshot; (2) inspection = member-inventory (+ pooling rule);
       (3) practical = adaptive-bitrate-monitor; (4) edge/failure = lifecycle-edges (+ datagram causes
       in datagram-loss-lab); (5) advanced composition = datagram-loss-lab (datagram duplex knobs x stats)
