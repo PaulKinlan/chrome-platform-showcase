@@ -27,6 +27,10 @@
     .pill.yes { background: var(--accent-emerald); color: var(--bg-ivory); }
     .pill.no { background: var(--accent-rose); color: var(--bg-ivory); }
     .pill.pending { background: var(--bg-stone); color: var(--text-charcoal); }
+    .run-status { font-size: 0.85rem; color: var(--text-charcoal); margin: var(--space-3) 0 0; }
+    .tally-title { font-size: 1rem; margin: var(--space-4) 0 0; }
+    table.cmp.tally { min-width: 34rem; }
+    @media (pointer: coarse) { .ctl-btn { min-block-size: 44px; } }
     pre.code { background: var(--bg-stone); border: 2px solid var(--border-black); padding: var(--space-3) var(--space-4); font-size: 0.82rem; overflow-x: auto; color: var(--text-black); }
   </style>
 </head>
@@ -41,11 +45,12 @@
   </header>
 
   <div class="note">
-    An implementation that does not recognize <code>audioSelection</code> ignores that dictionary member rather than
-    rejecting for that reason, but JavaScript cannot determine whether this happened. To test Chromium's implementation, use a suitable build with
-    <code>chrome://flags/#enable-experimental-web-platform-features</code> or
-    <code>--enable-blink-features=GetDisplayMediaAudioSelection</code> to exercise the real hint. Either way the picker
-    still decides. Use the same source and audio choice across repeated trials before comparing rates; one pair of rows cannot establish causation.
+    Chrome 152 and later recognise <code>audioSelection</code> by default (runtime feature
+    <code>GetDisplayMediaAudioSelection</code>, status <code>stable</code> from branch 152). The strip below checks
+    that in <em>this</em> browser without opening a picker: it reads which dictionary members the browser converts.
+    When the hint is recognised, Chrome's picker pre-checks the system audio box for a screen share and shows an audio
+    recommendation on panes that offer audio. The user still decides, so use the same source and audio choice across
+    repeated trials before comparing the tallies; one pair of rows cannot establish causation.
   </div>
 
   <div class="stage">
@@ -63,6 +68,19 @@
         <tbody id="tbody">
           <tr><td>with hint</td><td><code>audio:true, audioSelection:"preferred"</code></td><td id="hint-audio"><span class="pill pending">not run</span></td><td id="hint-detail">—</td></tr>
           <tr><td>without hint</td><td><code>audio:true</code></td><td id="plain-audio"><span class="pill pending">not run</span></td><td id="plain-detail">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="run-status" id="run-status" role="status" aria-live="polite">No runs yet.</p>
+    <h3 class="tally-title" id="tally-title">Tally across repeated trials</h3>
+    <div class="table-scroll" role="region" aria-labelledby="tally-title" tabindex="0">
+      <table class="cmp tally" aria-labelledby="tally-title">
+        <thead>
+          <tr><th>arm</th><th>runs</th><th>audio returned</th><th>video only</th><th>rejected</th><th>audioSelection in this browser</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>with hint</td><td id="hint-runs">0</td><td id="hint-yes">0</td><td id="hint-no">0</td><td id="hint-rej">0</td><td class="recog">probing…</td></tr>
+          <tr><td>without hint</td><td id="plain-runs">0</td><td id="plain-yes">0</td><td id="plain-no">0</td><td id="plain-rej">0</td><td class="recog">not sent</td></tr>
         </tbody>
       </table>
     </div>
@@ -93,9 +111,18 @@ await navigator.mediaDevices.getDisplayMedia({
     </ul>
   </section>
 
+  <section>
+    <h2>findings</h2>
+    <ul>
+      <li>Chrome for Testing 158.0.8127.36, 2026-12-02: the no-prompt probe reports <code>recognised</code> on a default launch and <code>not recognised</code> with <code>--disable-blink-features=GetDisplayMediaAudioSelection</code>.</li>
+      <li>Picker effect read from Chromium source (branch 8127, <code>desktop_media_picker_views.cc</code>): with the hint, the system audio checkbox for a screen share starts checked, and a recommendation is shown on a pane that offers audio until the user turns audio on. Not verified with a real picker: headless Chrome in the build container has no picker UI.</li>
+    </ul>
+  </section>
+
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
 
+<script src="../audio-selection-probe.js"></script>
 <script>
 (function () {
   var probe = document.getElementById("probe");
@@ -104,11 +131,33 @@ await navigator.mediaDevices.getDisplayMedia({
   var reset = document.getElementById("reset");
   var requestId = 0, requestState = null;
 
+  var runStatus = document.getElementById("run-status");
+  var recogCell = document.querySelector("#hint-runs").parentNode.querySelector(".recog");
+  var recognition = "probing";
+  var tally = { hint: { runs: 0, yes: 0, no: 0, rej: 0 }, plain: { runs: 0, yes: 0, no: 0, rej: 0 } };
   var callable = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function");
-  probe.innerHTML = callable
-    ? 'getDisplayMedia() — <span class="ok">callable</span>. Each button runs a real capture; the picker still decides what is shared.'
-    : 'getDisplayMedia() — <span class="miss">unavailable</span> (needs a secure context and a supporting browser).';
   if (!callable) { runHint.disabled = true; runPlain.disabled = true; }
+  // --- demo ---
+  window.audioSelectionProbe().then(function (r) {
+    recognition = r.state;
+    probe.innerHTML = window.audioSelectionProbe.describe(r);
+    recogCell.textContent = r.state;
+    window.showcaseTelemetry && window.showcaseTelemetry.assert("hintvs-probe-ran", r.state !== "inconclusive", { state: r.state, reads: r.reads });
+  });
+  // --- /demo ---
+
+  function renderTally(prefix) {
+    var t = tally[prefix];
+    ["runs", "yes", "no", "rej"].forEach(function (k) { document.getElementById(prefix + "-" + k).textContent = String(t[k]); });
+  }
+  function count(prefix, key, text) {
+    tally[prefix].runs++;
+    tally[prefix][key]++;
+    renderTally(prefix);
+    var t = tally[prefix];
+    runStatus.textContent = (prefix === "hint" ? "With hint" : "Without hint") + " run " + t.runs + ": " + text +
+      ". Tally " + t.yes + " audio / " + t.no + " video only / " + t.rej + " rejected. audioSelection: " + recognition + ".";
+  }
 
   function setCell(prefix, at, options) {
     var cell = document.getElementById(prefix + "-audio");
@@ -119,6 +168,7 @@ await navigator.mediaDevices.getDisplayMedia({
       detail.textContent = at.label + " · " + JSON.stringify(at.getSettings());
     } else {
       cell.innerHTML = '<span class="pill no">none</span>';
+      cell.className = "";
       detail.textContent = "user shared video only / browser offered no audio";
     }
   }
@@ -147,6 +197,7 @@ await navigator.mediaDevices.getDisplayMedia({
       }
       var at = stream.getAudioTracks()[0];
       setCell(prefix, at, options);
+      count(prefix, at ? "yes" : "no", at ? "audio track returned" : "video only");
       stream.getTracks().forEach(function (track) { track.stop(); });
       window.showcaseTelemetry && window.showcaseTelemetry.assert("hintvs-" + prefix + "-resolved", true, { hasAudio: !!at });
     } catch (e) {
@@ -156,7 +207,9 @@ await navigator.mediaDevices.getDisplayMedia({
         return;
       }
       cell.innerHTML = '<span class="pill no">rejected</span>';
+      cell.className = "";
       detail.textContent = e.name + " — " + e.message;
+      count(prefix, "rej", "rejected with " + e.name);
       window.showcaseTelemetry && window.showcaseTelemetry.assert("hintvs-" + prefix + "-fallback", true, { error: e.name });
     } finally {
       if (requestState === state) {
@@ -173,7 +226,10 @@ await navigator.mediaDevices.getDisplayMedia({
       document.getElementById(p + "-audio").innerHTML = '<span class="pill pending">not run</span>';
       document.getElementById(p + "-audio").className = "";
       document.getElementById(p + "-detail").textContent = "—";
+      tally[p] = { runs: 0, yes: 0, no: 0, rej: 0 };
+      renderTally(p);
     });
+    runStatus.textContent = "Table and tally cleared.";
   });
   addEventListener("pagehide", function () {
     if (requestState) requestState.ignored = true;

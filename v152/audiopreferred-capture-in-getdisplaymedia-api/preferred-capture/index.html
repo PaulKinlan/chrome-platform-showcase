@@ -20,6 +20,9 @@
     .video-wrap video { width: 100%; height: 100%; object-fit: contain; background: var(--text-black); }
     .video-wrap .placeholder { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); }
     .level-meter { height: 20px; border: 2px solid var(--border-black); background: var(--bg-stone); position: relative; overflow: hidden; margin: var(--space-3) 0; }
+    .level-read { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: 0.85rem; color: var(--text-charcoal); margin: 0 0 var(--space-3); }
+    .level-read meter { inline-size: 8rem; }
+    @media (pointer: coarse) { .ctl-btn { min-block-size: 44px; } }
     .level-fill { background: var(--accent-emerald); height: 100%; width: 0; transition: width 0.05s linear; }
     .meta { background: var(--bg-stone); border: 1px solid var(--border-black); font-family: var(--font-mono); font-size: 0.78rem; padding: var(--space-3); margin-top: var(--space-3); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto; color: var(--text-charcoal); }
     pre.code { background: var(--bg-stone); border: 2px solid var(--border-black); padding: var(--space-3) var(--space-4); font-size: 0.82rem; overflow-x: auto; color: var(--text-black); }
@@ -36,12 +39,11 @@
   </header>
 
   <div class="note" id="flag-note">
-    <strong>Experimental preference hint.</strong> <code>audioSelection</code> is a dictionary member — you still choose in the picker.
-    To test Chromium's runtime-gated implementation, use a suitable Chrome build and open <code>chrome://flags/#enable-experimental-web-platform-features</code>
-    and set <em>Enabled</em>, or launch Chrome with <code>--enable-blink-features=GetDisplayMediaAudioSelection</code>
-    (or <code>--enable-experimental-web-platform-features</code>). Unrecognized dictionary members do not make the call reject,
-    but this page cannot determine whether <code>audioSelection</code> was recognized. It reports the <em>observable</em> outcome
-    (did the user-mediated capture return an audio track?), not a claim that the hint caused it.
+    Chrome 152 and later recognise <code>audioSelection</code> by default (runtime feature
+    <code>GetDisplayMediaAudioSelection</code>). The strip below checks it in this browser without a picker. When it is
+    recognised, Chrome's picker pre-checks the system audio box for a screen share and recommends turning audio on for
+    a pane that offers it. The page reports the <em>observable</em> outcome (did the user-mediated capture return an
+    audio track?), which still depends on the source and the user's choice.
   </div>
 
   <div class="stage">
@@ -51,7 +53,8 @@
       <button class="ctl-btn" id="stop" disabled>Stop capture</button>
     </div>
     <div class="video-wrap"><span class="placeholder" id="placeholder">no capture yet</span><video id="preview" playsinline muted hidden></video></div>
-    <div class="level-meter" role="img" aria-label="Captured audio level"><div class="level-fill" id="level"></div></div>
+    <div class="level-meter" aria-hidden="true"><div class="level-fill" id="level"></div></div>
+    <p class="level-read"><label for="level-meter">Captured audio level</label> <meter id="level-meter" min="0" max="100" value="0"></meter> <output id="level-out" for="level-meter">no audio track</output></p>
     <div class="meta" id="meta" role="status" aria-live="polite">No capture yet.</div>
   </div>
 
@@ -78,9 +81,19 @@ console.log(audio ? audio.getSettings() : "user shared video only");</code></pre
     </ul>
   </section>
 
+  <section>
+    <h2>findings</h2>
+    <ul>
+      <li>Chrome for Testing 158.0.8127.36, 2026-12-02: <code>audioSelection</code> is read during dictionary conversion on a default launch, so the hint reaches the browser. The probe never opens a picker.</li>
+      <li>Fix on 2026-12-02: the Stop button stayed disabled after a successful capture, so the only way out was the browser's own Stop sharing bar. It is now enabled, and an <code>ended</code> listener resets the page when the browser bar stops the share.</li>
+      <li>Not verified: a real picker run. Headless Chrome in the build container has no picker UI, and Chrome on Android ships <code>getDisplayMedia</code> as experimental only (runtime feature <code>GetDisplayMedia</code>, Android status <code>experimental</code>, branch 8127).</li>
+    </ul>
+  </section>
+
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
 
+<script src="../audio-selection-probe.js"></script>
 <script>
 (function () {
   var probe = document.getElementById("probe");
@@ -92,16 +105,26 @@ console.log(audio ? audio.getSettings() : "user shared video only");</code></pre
   var stopBtn = document.getElementById("stop");
   var stream = null, audioCtx = null, raf = 0, requestId = 0, pending = false;
 
+  var levelMeter = document.getElementById("level-meter");
+  var levelOut = document.getElementById("level-out");
+  var lastReadout = 0;
   var callable = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function");
-  probe.innerHTML = callable
-    ? 'getDisplayMedia() — <span class="ok">callable</span>. audioSelection is a dictionary member, so its support is not JS-detectable; we report the resulting audio track.'
-    : 'getDisplayMedia() — <span class="miss">unavailable</span> (needs a secure context and a supporting browser).';
   if (!callable) captureBtn.disabled = true;
+  window.audioSelectionProbe().then(function (r) {
+    probe.innerHTML = window.audioSelectionProbe.describe(r);
+  });
 
   function tick(an, buf) {
     an.getByteFrequencyData(buf);
     var s = 0; for (var i = 0; i < buf.length; i++) s += buf[i];
-    levelEl.style.width = Math.min(100, (s / buf.length / 128) * 100) + "%";
+    var pct = Math.min(100, (s / buf.length / 128) * 100);
+    levelEl.style.width = pct + "%";
+    var now = performance.now();
+    if (now - lastReadout > 500) {
+      lastReadout = now;
+      levelMeter.value = Math.round(pct);
+      levelOut.textContent = Math.round(pct) + "%";
+    }
     raf = requestAnimationFrame(function () { tick(an, buf); });
   }
 
@@ -110,6 +133,8 @@ console.log(audio ? audio.getSettings() : "user shared video only");</code></pre
     if (audioCtx) { try { audioCtx.close(); } catch (e) {} }
     cancelAnimationFrame(raf);
     levelEl.style.width = "0";
+    levelMeter.value = 0;
+    levelOut.textContent = "no audio track";
     video.srcObject = null; video.hidden = true; placeholder.hidden = false;
     stream = null; audioCtx = null;
   }
@@ -155,6 +180,16 @@ console.log(audio ? audio.getSettings() : "user shared video only");</code></pre
         tick(an, buf);
       }
       stopBtn.textContent = "Stop capture";
+      stopBtn.disabled = false;
+      // The browser's own "Stop sharing" control ends the tracks without calling stop().
+      stream.getTracks().forEach(function (track) {
+        track.addEventListener("ended", function () {
+          if (!stream || stream.getTracks().indexOf(track) === -1) return;
+          stopActiveStream();
+          restoreControls();
+          meta.textContent += "\n" + track.kind + " track ended from browser UI (Stop sharing); capture reset.";
+        }, { once: true });
+      });
       window.showcaseTelemetry && window.showcaseTelemetry.assert("preferred-capture-resolved", true, { hasAudio: !!at, hasVideo: !!vt });
     } catch (e) {
       if (id !== requestId) {
