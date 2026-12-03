@@ -61,8 +61,9 @@
   // Truncation test that works for line-clamp. scrollHeight === clientHeight on a clamped box
   // (hidden lines do not count), so compare against an unclamped clone of the same width instead.
   function isClamped(el) {
+    // Keep the id and classes so the clone gets exactly the same font, padding, border and
+    // descendant rules; it lives for one synchronous measurement and is removed before any other lookup.
     const clone = el.cloneNode(true);
-    clone.removeAttribute("id");
     clone.style.lineClamp = "none";
     clone.style.maxBlockSize = "none";
     clone.style.blockSize = "auto";
