@@ -87,6 +87,12 @@ const GIF = Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 
+// Browsers send short values ("1", "image"); cap what is kept so a non-browser client cannot make
+// the bounded log (200 tokens x 50 hits) retain large strings.
+function clip(v: string | null): string | null {
+  return v === null ? null : v.slice(0, 32);
+}
+
 function recordProbe(req: Request, token: string, kind: string): Response {
   if (!probeLog.has(token)) {
     if (probeLog.size >= 200) probeLog.delete(probeLog.keys().next().value as string);
@@ -96,8 +102,8 @@ function recordProbe(req: Request, token: string, kind: string): Response {
   if (hits.length < 50) {
     hits.push({
       kind,
-      secGpc: req.headers.get("sec-gpc"),
-      destination: req.headers.get("sec-fetch-dest"),
+      secGpc: clip(req.headers.get("sec-gpc")),
+      destination: clip(req.headers.get("sec-fetch-dest")),
       at: new Date().toISOString(),
     });
   }
