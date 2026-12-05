@@ -7,6 +7,7 @@
 // being stamped is one the probe chose. Either outcome is possible:
 //   "enforced" - both stamps throw TypeError (the V8 flag js_nonextensible_applies_to_private is on)
 //   "legacy"   - both stamps succeed and `#x in obj` is true afterwards (the behaviour every engine shipped until now)
+//   "partial"  - ordinary objects refuse, but stamping a Proxy never calls its isExtensible trap (Chrome 158 + flag)
 //   "mixed"    - one throws and the other does not (would be an engine bug; reported as such)
 (function () {
   function stamper(kind) {
@@ -48,7 +49,10 @@
     const traps = [];
     const px = new Proxy({}, { isExtensible(t) { traps.push("isExtensible"); return Reflect.isExtensible(t); } });
     const p = stamp("field", px);
-    return { model, field: f, method: m, control, proxyTrapCalled: traps.length > 0, proxyOutcome: p.outcome };
+    // Ordinary objects refuse, but the proxy's [[IsExtensible]] was never asked: the check is only partly implemented
+    // (Chrome 158 with the flag). Report that instead of full enforcement.
+    if (model === "enforced" && traps.length === 0) model = "partial";
+    return { model, ordinaryEnforced: model === "enforced" || model === "partial", field: f, method: m, control, proxyTrapCalled: traps.length > 0, proxyOutcome: p.outcome };
   }
 
   const result = detect();
@@ -58,8 +62,10 @@
     const line = document.getElementById("support-line");
     if (!banner || !line) return;
     banner.dataset.tier = result.model === "enforced" ? "supported" : "missing";
+    // "partial" keeps the missing tier: the proxy half of the spec change is absent.
     line.textContent = {
       enforced: "This browser: ENFORCED. Stamping #tag onto an Object.preventExtensions() object threw " + result.field.error + ' ("' + result.field.message + '"), and so did a private method.',
+      partial: "This browser: PARTIAL. Non-extensible ordinary objects refuse private fields and methods (" + result.field.error + "), but stamping a Proxy never called its isExtensible trap, so proxies over frozen targets are still stamped. Chrome 158 with the flag behaves like this; Canary 161 implements the proxy check.",
       legacy: "This browser: LEGACY behaviour. A private field and a private method were both added to a non-extensible object, and #tag in obj is true. Turn on the flag above to see the new TypeError.",
       mixed: "This browser: MIXED. Field stamp " + result.field.outcome + ", method stamp " + result.method.outcome + ". The proposal makes both throw; please report this.",
       broken: "The probe could not stamp a private field onto an ordinary extensible object (" + result.control.message + "), so it cannot tell which behaviour this browser has.",
@@ -67,7 +73,7 @@
   }
 
   function reportSupport() {
-    const state = result.model === "enforced" ? "supported" : result.model === "legacy" ? "flag" : "error";
+    const state = result.model === "enforced" ? "supported" : result.model === "legacy" ? "flag" : result.model === "partial" ? "unsupported" : "error";
     window.showcaseTelemetry?.support("PrivateFieldAdd IsExtensible check (js_nonextensible_applies_to_private)", state, {
       model: result.model, fieldError: result.field.error, methodError: result.method.error, proxyTrapCalled: result.proxyTrapCalled,
     });
