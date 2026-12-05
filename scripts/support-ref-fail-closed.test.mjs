@@ -294,8 +294,8 @@ test("support-ref fail-closed snapshot and gate contract", async () => {
         import { loadSidecarFromRef, SupportSnapshotError } from "./scripts/lib/support.mjs";
         try {
           const res = loadSidecarFromRef(${JSON.stringify(ref)}, ${JSON.stringify(targetRoot)}, ${
-        JSON.stringify(extraOpts)
-      });
+            JSON.stringify(extraOpts)
+          });
           console.log(JSON.stringify({ ok: true, value: res }));
         } catch (err) {
           console.log(JSON.stringify({

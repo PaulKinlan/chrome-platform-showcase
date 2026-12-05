@@ -232,24 +232,24 @@ export function renderDemoCard(
   );
   return `<li class="demo-card"${probeAttrs} data-search="${searchAttr}">
         <h3><a href="${titleHrefAttr}"${demo ? "" : ' target="_blank" rel="noopener"'}>${
-    escapeHTML(f.name)
-  }</a></h3>
+          escapeHTML(f.name)
+        }</a></h3>
         ${summaryHtml ? `<div class="demo-summary">${summaryHtml}</div>` : ""}
         <div class="demo-tags">
           <span class="tag">${escapeHTML(categoryTag(group.category))}</span>
           ${probe ? `<span class="tag tag-compat" data-compat-badge hidden>checking…</span>` : ""}
           <a class="tag tag-chromestatus" href="${chromeStatusHrefAttr}" target="_blank" rel="noopener">ChromeStatus &nearr;</a>
           ${
-    demo
-      ? demo.sameRelease
-        ? `<a class="tag tag-live" href="${escapeHTML(demo.href)}">demo &rarr;</a>`
-        : `<a class="tag tag-live" href="${
-          escapeHTML(demo.href)
-        }" title="This feature is demonstrated in the milestone it shipped in">demo in ${
-          escapeHTML(demo.release)
-        } &rarr;</a>`
-      : `<span class="tag tag-pending">demo pending</span>`
-  }
+            demo
+              ? demo.sameRelease
+                ? `<a class="tag tag-live" href="${escapeHTML(demo.href)}">demo &rarr;</a>`
+                : `<a class="tag tag-live" href="${
+                  escapeHTML(demo.href)
+                }" title="This feature is demonstrated in the milestone it shipped in">demo in ${
+                  escapeHTML(demo.release)
+                } &rarr;</a>`
+              : `<span class="tag tag-pending">demo pending</span>`
+          }
         </div>
       </li>`;
 }

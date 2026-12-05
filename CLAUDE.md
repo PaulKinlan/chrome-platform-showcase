@@ -88,8 +88,8 @@ This will pull code, boot the local server, run all conformance tests through a
 failures, and **repair the demo/code files in-place** to make the assertions pass — it must
 **never** edit the `conformance.json` assertions themselves (those are the immutable spec contract;
 fixing the test instead of the demo is the one thing this loop must not do). It then pushes clean,
-working commits for all features. You can also inspect the current quality snapshot via
-`npm run auto-research`.
+working commits for all features. You can also inspect the current quality snapshot via `npm run
+auto-research`.
 
 ## The routine
 
@@ -172,8 +172,9 @@ telemetry. Its job is the depth work the daily build routine is too busy to do:
   (Chrome major, platform, mobile, viewport class, DPR, memory, connection; nothing identifying),
   records `ReportingObserver` deprecation/intervention reports, DOMException names on errors, and
   the heaviest script behind each long animation frame. Demos should call
-  `window.showcaseTelemetry?.support("<exact API>", "supported"|"flag"|"unsupported"|"denied"|"error", details)`
-  from their capability check so triage can tell "missing in old Chrome" from a real bug.
+  `window.showcaseTelemetry?.support("<exact API>",
+  "supported"|"flag"|"unsupported"|"denied"|"error", details)` from their capability check so triage
+  can tell "missing in old Chrome" from a real bug.
 - KV events self-expire after 90 days (`TELEMETRY_TTL_MS`) so the store no longer grows unbounded.
 - **Failed authentication is throttled per source** (`lib/auth-throttle.ts`): 10 failures, then one
   further attempt per 10 seconds (while that address's entry stays resident - churn from other
@@ -240,10 +241,10 @@ the ChromeStatus feature id linked from its index (concept demos live in
 `v<N>/<feature-slug>/<concept-slug>/`; a `blocked` feature carries a `_status.json` marker). Emit
 the route manifest with `npm run route-manifest` (or `node scripts/route-manifest.mjs`) and run the
 gate with `npm run check-routes` (or `node scripts/check-routes.mjs`) before every push. Record any
-exceptional removal/rename/move/identity-change in `migrations.json`
-(`{ id, action, from, to, reason, evidence, date }`); a `move`/`alias` there also keeps the old URL
-alive via the 301 redirect in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json`
-is the offline fallback baseline.
+exceptional removal/rename/move/identity-change in `migrations.json` (`{ id, action, from, to,
+reason, evidence, date }`); a `move`/`alias` there also keeps the old URL alive via the 301 redirect
+in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json` is the offline fallback
+baseline.
 
 ## Mobile + desktop parity — every demo usable on both, or honestly unsupported with recorded evidence
 
@@ -300,9 +301,9 @@ APIs.
   overflow", "accessible popover dismissal", "stream progress without INP regressions"), retain the
   relevant recommendation ids + evidence, and apply them — or record a justified exception.
 - **Canonical source, no stale fork.** Invoke the canonical skill; if the repo needs a scripted
-  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` /
-  `retrieve "<id>"`) rather than copying guide text into the repo. Record the skill **source +
-  version / update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
+  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` / `retrieve
+  "<id>"`) rather than copying guide text into the repo. Record the skill **source + version /
+  update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
 - **Process validation — missing guidance is an INCOMPLETE build/critique, not a pass.** Every
   frontend change must identify which guidance was consulted (ids/queries) and how it was applied or
   why excepted. Record this in the demo's critique artifact (`guidanceConsulted`) and enforce it: a
@@ -326,16 +327,16 @@ APIs.
 > `conformance/cross-project/` (`mobile-desktop-parity.json`, `modern-web-guidance.json`) — no
 > existing `v<N>/**/conformance.json` is edited, weakened, or deleted; only new suites are ADDED.
 > Per-demo support lives in git-tracked per-feature `v<N>/<feature-slug>/_support.json` sidecars
-> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and
-> `npm run responsive-check -- <id> --merge`, and merged into the route manifest. Validate with
-> `npm run responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
+> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and `npm run
+> responsive-check -- <id> --merge`, and merged into the route manifest. Validate with `npm run
+> responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
 > overflow + console/network clean and screenshots both classes; a genuinely-unavailable class is
 > `blocked` with evidence, NEVER a fake pass) and `npm run overflow-scan` (cheap seed →
 > `needs-review`, never `ok`). Report coverage with `npm run responsive-support -- report`; the gate
 > (`npm run check-routes`) reports the mobile/desktop denominators and enforces the rules above
 > before every push. The modern-web-guidance skill source + version + update path is recorded in
-> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback
-> `npx -y modern-web-guidance@latest`; no vendored copy).
+> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback `npx -y
+> modern-web-guidance@latest`; no vendored copy).
 
 ## Critical invariants (read these — every one has bitten us)
 
@@ -366,8 +367,8 @@ a quarter of the catalogue re-demonstrating APIs that were already built.
 Before creating `v<N>/<slug>/`, check whether the feature id already has a folder. If it does, do
 not create a second one: improve the existing folder and pick an uncovered feature instead.
 Pre-existing duplicates are grandfathered in `feature-lineage.json`, keep their URLs, and carry a
-generated note saying where the feature actually shipped. `npm run check-duplicates` (part of
-`npm run check`) fails on a new duplicate or a missing note. See AGENTS.md, "One demo folder per
+generated note saying where the feature actually shipped. `npm run check-duplicates` (part of `npm
+run check`) fails on a new duplicate or a missing note. See AGENTS.md, "One demo folder per
 feature".
 
 ### 2b. Every listed feature has a demo — no "demo pending" anywhere
@@ -382,8 +383,8 @@ not a pending badge.
 
 - `demo-index.json` is gitignored: `scripts/build-worker-assets.mjs` synthesizes it automatically at
   Worker build time, and `routes/pages/demo-index.ts` computes it on demand locally. Routines and
-  contributors no longer need to run `npm run demo-index` or commit `demo-index.json`.
-  `npm run check-demo-index` verifies the index builds cleanly from disk.
+  contributors no longer need to run `npm run demo-index` or commit `demo-index.json`. `npm run
+  check-demo-index` verifies the index builds cleanly from disk.
 - `npm run check-demo-coverage` reads the live milestone listings and fails if any listed feature
   resolves to no demo anywhere. Run it before every push. A listing it cannot fetch fails the gate
   rather than being skipped.
@@ -398,11 +399,11 @@ recovers by reading the ID out of each page.
 ### 4. HTML attribute escaping: `"` and `'` MUST be escaped
 
 `escapeHTML` must escape `&`, `<`, `>`, `"`, AND `'`. The `data-search` attribute on each row in
-`/features` carries the lowercased feature summary; summaries often contain literal
-`"quoted phrases"`. An unescaped `"` terminates the attribute, after which previously-escaped
-`<script>` / `<div popover>` markup in the same summary gets decoded into the DOM. Real-world
-consequence: a feature card floated to the top of the catalogue because an injected `<script>` ran
-`showPopover()` on an injected popover element.
+`/features` carries the lowercased feature summary; summaries often contain literal `"quoted
+phrases"`. An unescaped `"` terminates the attribute, after which previously-escaped `<script>` /
+`<div popover>` markup in the same summary gets decoded into the DOM. Real-world consequence: a
+feature card floated to the top of the catalogue because an injected `<script>` ran `showPopover()`
+on an injected popover element.
 
 Fix landed `2026-05-30` commit `32c0aff`. Don't regress.
 
@@ -520,8 +521,8 @@ repurpose published routes or concepts), structure every feature across two trac
   and cross-API compositions. Every experiment asks a **concrete, falsifiable question** about the
   API's limits, interactions, or edge cases. **Push the limits of the API:** build stress/boundary
   tests even when expected to fail, let them fail visibly, record empirical findings (Chrome
-  version/date), and try alternatives one after another — never invent results (state
-  `"not verified"` if not run). Include at least one genuinely surprising **Cross-API Composition**
+  version/date), and try alternatives one after another — never invent results (state `"not
+  verified"` if not run). Include at least one genuinely surprising **Cross-API Composition**
   combining the feature with another modern platform primitive (e.g., Shadow DOM,
   `OffscreenCanvas`/Worker, WebGPU/WebGL, View Transitions, Popover/Anchor Positioning, Streams,
   Compression, Web Audio, CSS `shape()`/`@scope`) — transforming real page content rather than an
@@ -541,13 +542,13 @@ ambitious experiments arrive.
   `kind`, `repro`, `browser`, `issueUrl`, `workaround`). It powers the automatic **"About this
   experiment"** box under `<p class="lede">`, the site-wide **`/friction/`** browser-bug/API-limit
   ledger, and the **`/experiments/`** cross-API explorer.
-- **Live-source `<details class="show-code">` and out-of-flow Live Checks:** Prefer
-  `<details class="show-code">` hydrated by `/public/show-code.js` (wrapping the key demo code in
-  `// --- demo ---` / `// --- /demo ---` markers) over hand-copied `<pre><code>` blocks that drift.
-  Follow the standard experiment section order: Banner + Lede + About box → **Live interactive demo
-  first** → `<details class="show-code">` → **How it works** → **Live checks**
-  (`<details class="live-checks">`, out-of-flow fixtures so the page holds still with zero CLS) →
-  **Findings** (empirical, dated, browser-versioned).
+- **Live-source `<details class="show-code">` and out-of-flow Live Checks:** Prefer `<details
+  class="show-code">` hydrated by `/public/show-code.js` (wrapping the key demo code in `// ---
+  demo ---` / `// --- /demo ---` markers) over hand-copied `<pre><code>` blocks that drift. Follow
+  the standard experiment section order: Banner + Lede + About box → **Live interactive demo first**
+  → `<details class="show-code">` → **How it works** → **Live checks** (`<details
+  class="live-checks">`, out-of-flow fixtures so the page holds still with zero CLS) → **Findings**
+  (empirical, dated, browser-versioned).
 - **Direct engineering writing:** No AI-slop filler ("delve", "unlock the power", "seamless",
   "game-changer"); checked by `npm run check:writing`.
 
@@ -603,14 +604,13 @@ encodes a confirmed shipped-then-reverted bug. They are now build rules (routine
 
 Published demo routes/slugs/identities are a durable contract (see "Durable demo compatibility
 contract" above). Before editing ANY existing demo, read its current implementation, its git history
-and rationale (`git log --follow -- v<N>/<feature>/...`), and the route manifest
-(`npm run route-manifest`). Default to the SMALLEST fix that satisfies the goal; never regenerate a
-working demo from scratch when a targeted patch suffices, and never rename/repurpose/delete a
-published route to make room for a new design — add a NEW slug instead. Run `npm run check-routes`
-before every push; it fails on any missing published ID, deleted route, repurposed slug, changed
-identity, or unexplained concept-count reduction unless a `migrations.json` record covers it. This
-is wired into the daily build routine (Step 8 anti-regression gate) and the weekly hardening
-routine.
+and rationale (`git log --follow -- v<N>/<feature>/...`), and the route manifest (`npm run
+route-manifest`). Default to the SMALLEST fix that satisfies the goal; never regenerate a working
+demo from scratch when a targeted patch suffices, and never rename/repurpose/delete a published
+route to make room for a new design — add a NEW slug instead. Run `npm run check-routes` before
+every push; it fails on any missing published ID, deleted route, repurposed slug, changed identity,
+or unexplained concept-count reduction unless a `migrations.json` record covers it. This is wired
+into the daily build routine (Step 8 anti-regression gate) and the weekly hardening routine.
 
 ## Testing checklist (do this before merging anything)
 
@@ -696,12 +696,11 @@ tightening a rule, put it there, not buried in a numbered step.
 If routine output produces wrong folders, the recovery is automated:
 
 1. Disable the routine (RemoteTrigger update with `enabled: false`).
-2. Run
-   `python3 /tmp/fix-slugs.py /home/paulkinlan/chrome-platform-showcase chrome-platform-showcase`
-   (script lives outside the repo, gitignored). It reads each folder's index.html, extracts the
-   chromestatus feature ID from the references section, looks up the canonical name in the milestone
-   listing, and renames / deletes accordingly. Folders without an embedded chromestatus ID are
-   deleted.
+2. Run `python3 /tmp/fix-slugs.py /home/paulkinlan/chrome-platform-showcase
+   chrome-platform-showcase` (script lives outside the repo, gitignored). It reads each folder's
+   index.html, extracts the chromestatus feature ID from the references section, looks up the
+   canonical name in the milestone listing, and renames / deletes accordingly. Folders without an
+   embedded chromestatus ID are deleted.
 3. Commit, push.
 4. Re-enable the routine.
 

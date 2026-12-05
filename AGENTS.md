@@ -57,11 +57,11 @@ HTML or CSS unless the task specifically requires it.
 
 `npm run check` is the local full gate (and the task the VM fleet's `fleet-check` runs). It runs
 every step in `scripts/gate-steps.mjs` — `npm run typecheck`, `npm run fmt-check`, the durable-demo
-route gate (`npm run check-routes`), the responsive-coverage report
-(`npm run responsive-support -- report`), the python demo audit and every behavioural, integration
-and GC-exposed suite — in order, failing fast on the first non-zero exit. `scripts/run-gate.mjs`
-executes that plan and prints each step's **measured** duration plus a slowest-steps summary, so a
-step that starts costing more is visible in the gate log instead of being guessed at.
+route gate (`npm run check-routes`), the responsive-coverage report (`npm run responsive-support --
+report`), the python demo audit and every behavioural, integration and GC-exposed suite — in order,
+failing fast on the first non-zero exit. `scripts/run-gate.mjs` executes that plan and prints each
+step's **measured** duration plus a slowest-steps summary, so a step that starts costing more is
+visible in the gate log instead of being guessed at.
 
 `npm run check:affected` is the fast tier for iterative work: the static steps of the same plan plus
 only the suites the change selects (`scripts/affected-tests.mjs`). The map is fail-closed — a path
@@ -291,10 +291,10 @@ the ChromeStatus feature id linked from its index (concept demos live in
 `v<N>/<feature-slug>/<concept-slug>/`; a `blocked` feature carries a `_status.json` marker). Emit
 the route manifest with `npm run route-manifest` (or `node scripts/route-manifest.mjs`) and run the
 gate with `npm run check-routes` (or `node scripts/check-routes.mjs`) before every push. Record any
-exceptional removal/rename/move/identity-change in `migrations.json`
-(`{ id, action, from, to, reason, evidence, date }`); a `move`/`alias` there also keeps the old URL
-alive via the 301 redirect in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json`
-is the offline fallback baseline.
+exceptional removal/rename/move/identity-change in `migrations.json` (`{ id, action, from, to,
+reason, evidence, date }`); a `move`/`alias` there also keeps the old URL alive via the 301 redirect
+in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json` is the offline fallback
+baseline.
 
 ## Mobile + desktop parity — every demo usable on both, or honestly unsupported with recorded evidence
 
@@ -351,9 +351,9 @@ APIs.
   overflow", "accessible popover dismissal", "stream progress without INP regressions"), retain the
   relevant recommendation ids + evidence, and apply them — or record a justified exception.
 - **Canonical source, no stale fork.** Invoke the canonical skill; if the repo needs a scripted
-  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` /
-  `retrieve "<id>"`) rather than copying guide text into the repo. Record the skill **source +
-  version / update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
+  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` / `retrieve
+  "<id>"`) rather than copying guide text into the repo. Record the skill **source + version /
+  update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
 - **Process validation — missing guidance is an INCOMPLETE build/critique, not a pass.** Every
   frontend change must identify which guidance was consulted (ids/queries) and how it was applied or
   why excepted. Record this in the demo's critique artifact (`guidanceConsulted`) and enforce it: a
@@ -377,16 +377,16 @@ APIs.
 > `conformance/cross-project/` (`mobile-desktop-parity.json`, `modern-web-guidance.json`) — no
 > existing `v<N>/**/conformance.json` is edited, weakened, or deleted; only new suites are ADDED.
 > Per-demo support lives in git-tracked per-feature `v<N>/<feature-slug>/_support.json` sidecars
-> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and
-> `npm run responsive-check -- <id> --merge`, and merged into the route manifest. Validate with
-> `npm run responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
+> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and `npm run
+> responsive-check -- <id> --merge`, and merged into the route manifest. Validate with `npm run
+> responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
 > overflow + console/network clean and screenshots both classes; a genuinely-unavailable class is
 > `blocked` with evidence, NEVER a fake pass) and `npm run overflow-scan` (cheap seed →
 > `needs-review`, never `ok`). Report coverage with `npm run responsive-support -- report`; the gate
 > (`npm run check-routes`) reports the mobile/desktop denominators and enforces the rules above
 > before every push. The modern-web-guidance skill source + version + update path is recorded in
-> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback
-> `npx -y modern-web-guidance@latest`; no vendored copy).
+> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback `npx -y
+> modern-web-guidance@latest`; no vendored copy).
 
 ## Demo Quality
 
@@ -397,13 +397,12 @@ fallback rather than skipping the interaction.
 
 For HTTP, header, MIME, cache, redirect, or negotiation features, co-locate a feature server handler
 at `v<N>/<feature-slug>/_server.ts` (using `lib/feature-servers/` helpers), regenerate
-`routes/_feature-servers.generated.ts` with `npm run gen:feature-servers` (checked by
-`npm run check-feature-servers`), and have the concept page fetch it and surface status, headers,
-and body in-page. For CSS features, pair syntax detection with an observable effect when possible,
-such as `getComputedStyle()`, layout measurements, active selector state, or a visible before/after.
-For API features, feature-detect the exact constructor/member and make a real, safe call;
-unsupported or permission-gated results must be surfaced as unsupported/fallback, not hidden behind
-a generic pass.
+`routes/_feature-servers.generated.ts` with `npm run gen:feature-servers` (checked by `npm run
+check-feature-servers`), and have the concept page fetch it and surface status, headers, and body
+in-page. For CSS features, pair syntax detection with an observable effect when possible, such as
+`getComputedStyle()`, layout measurements, active selector state, or a visible before/after. For API
+features, feature-detect the exact constructor/member and make a real, safe call; unsupported or
+permission-gated results must be surfaced as unsupported/fallback, not hidden behind a generic pass.
 
 ## Auto-Research, Conformance, And Goal-Setting
 
@@ -512,8 +511,8 @@ repository prompt changed but the live routine was not updated.
 
 Before handing off meaningful changes:
 
-- Run the narrowest relevant checks, preferably `npm run fmt-check`, `npm run typecheck`, and
-  `npm run audit` or `npm run check` when generated demos changed.
+- Run the narrowest relevant checks, preferably `npm run fmt-check`, `npm run typecheck`, and `npm
+  run audit` or `npm run check` when generated demos changed.
 - **Run `npm run check-duplicates` before every push.** A second folder for a feature that is
   already built is wasted work and a false claim about which Chrome introduced it.
 - **Run `npm run check-routes` before every push.** Read the existing demo, its git history, and the

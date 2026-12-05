@@ -25,8 +25,8 @@ recommendation ids + evidence, and apply them or record a justified exception.
 
 ## How this is enforced
 
-- **Critique artifact:** each critique (`_questions.json`) carries a `guidanceConsulted` array
-  (`[{ id|query, recommendation, appliedOrException, evidence }]`, see `lib/critique.ts`). A
+- **Critique artifact:** each critique (`_questions.json`) carries a `guidanceConsulted` array (`[{
+  id|query, recommendation, appliedOrException, evidence }]`, see `lib/critique.ts`). A
   frontend-touching critique with an **empty** `guidanceConsulted` is INCOMPLETE; the route gate
   (`scripts/check-routes.mjs`) fails a touched demo whose critique records an empty array.
 - **Conformance:** the immutable cross-project suite

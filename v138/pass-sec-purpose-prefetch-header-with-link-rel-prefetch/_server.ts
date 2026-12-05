@@ -153,15 +153,18 @@ export function handleFeatureRequest(req: Request, sub: string): Response | null
     return new Response(null, { status: entry.status, headers });
   }
 
-  return jsonResponse({
-    ...entry,
-    bodyKind: decision === "slim"
-      ? "speculative slim response"
-      : decision === "blocked"
-      ? "budget block"
-      : "full navigation response",
-    note: isPrefetch
-      ? "The server observed a prefetch purpose header and applied the speculative budget policy."
-      : "No prefetch purpose header was present, so the server used the full navigation path.",
-  }, { status: entry.status, headers });
+  return jsonResponse(
+    {
+      ...entry,
+      bodyKind: decision === "slim"
+        ? "speculative slim response"
+        : decision === "blocked"
+        ? "budget block"
+        : "full navigation response",
+      note: isPrefetch
+        ? "The server observed a prefetch purpose header and applied the speculative budget policy."
+        : "No prefetch purpose header was present, so the server used the full navigation path.",
+    },
+    { status: entry.status, headers },
+  );
 }

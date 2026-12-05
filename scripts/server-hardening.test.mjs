@@ -885,8 +885,7 @@ section("fedcm credentialed CORS browser verdict", async () => {
   // makes progress visible as the server logs each hit. On this fleet's
   // contended 2-vCPU VMs Chrome can boot yet never produce a --dump-dom, which
   // is why this section no longer depends on that.
-  const driverPage = (fetchUrl, caseName, reportUrl) =>
-    `<!doctype html>
+  const driverPage = (fetchUrl, caseName, reportUrl) => `<!doctype html>
 <html><body>
 <p id="case">${caseName}</p>
 <pre id="verdict">pending</pre>

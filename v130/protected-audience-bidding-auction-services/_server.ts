@@ -13,21 +13,25 @@ export async function handleFeatureRequest(
   if (route !== "/auction") return null;
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "POST an encrypted B&A payload to this endpoint." }, {
-      status: 405,
-    });
+    return jsonResponse(
+      { error: "POST an encrypted B&A payload to this endpoint." },
+      { status: 405 },
+    );
   }
 
   const bounded = await readBoundedBody(req, DEMO_BODY_LIMIT);
   if (!bounded.ok) return bounded.response;
   const bytes = bounded.bytes;
-  return jsonResponse({
-    received: true,
-    receivedBytes: bytes.byteLength,
-    contentType: req.headers.get("content-type") ?? "",
-    requestId: req.headers.get("x-pa-request-id") ?? "",
-    status: "encrypted-payload-received",
-    nextStep:
-      "A real seller Bidding & Auction service running in a trusted execution environment must decrypt and score this request. The local showcase server does not fabricate a winning ad response.",
-  }, { status: 501 });
+  return jsonResponse(
+    {
+      received: true,
+      receivedBytes: bytes.byteLength,
+      contentType: req.headers.get("content-type") ?? "",
+      requestId: req.headers.get("x-pa-request-id") ?? "",
+      status: "encrypted-payload-received",
+      nextStep:
+        "A real seller Bidding & Auction service running in a trusted execution environment must decrypt and score this request. The local showcase server does not fabricate a winning ad response.",
+    },
+    { status: 501 },
+  );
 }

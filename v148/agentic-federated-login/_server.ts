@@ -212,18 +212,17 @@ async function renderFedCmRoute(req: Request, sub: string): Promise<Response | n
         `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>FedCM demo IdP login</title><link rel="stylesheet" href="/public/styles.css"></head>
 <body><main><h1>FedCM demo IdP login</h1><p>Signed in to the showcase IdP as ${
-          escapeHTML(account.email)
-        }.</p></main></body></html>`,
+  escapeHTML(account.email)
+}.</p></main></body></html>`,
         {
           headers,
         },
       );
     }
-    return jsonResponse({
-      message: "IdP session established for FedCM endpoints.",
-      account,
-      provider: urls.config,
-    }, { headers });
+    return jsonResponse(
+      { message: "IdP session established for FedCM endpoints.", account, provider: urls.config },
+      { headers },
+    );
   }
 
   if (route === "/logout" || route === "/disconnect") {
@@ -236,22 +235,28 @@ async function renderFedCmRoute(req: Request, sub: string): Promise<Response | n
     const headers = fedCmCorsHeaders(req);
     const account = fedCmSignedInAccount(req);
     if (!account) {
-      return jsonResponse({
-        error: "No IdP session. POST to /fedcm/login first or use the login_url.",
-        secFetchDest: req.headers.get("sec-fetch-dest") ?? null,
-      }, { status: 401, headers });
+      return jsonResponse(
+        {
+          error: "No IdP session. POST to /fedcm/login first or use the login_url.",
+          secFetchDest: req.headers.get("sec-fetch-dest") ?? null,
+        },
+        { status: 401, headers },
+      );
     }
-    return jsonResponse({
-      accounts: [account],
-      secFetchDest: req.headers.get("sec-fetch-dest") ?? null,
-    }, { headers });
+    return jsonResponse(
+      { accounts: [account], secFetchDest: req.headers.get("sec-fetch-dest") ?? null },
+      { headers },
+    );
   }
 
   if (route === "/client-metadata") {
-    return jsonResponse({
-      privacy_policy_url: `${new URL(req.url).origin}/v148/agentic-federated-login/`,
-      terms_of_service_url: `${new URL(req.url).origin}/v148/agentic-federated-login/`,
-    }, { headers: fedCmCorsHeaders(req) });
+    return jsonResponse(
+      {
+        privacy_policy_url: `${new URL(req.url).origin}/v148/agentic-federated-login/`,
+        terms_of_service_url: `${new URL(req.url).origin}/v148/agentic-federated-login/`,
+      },
+      { headers: fedCmCorsHeaders(req) },
+    );
   }
 
   if (route === "/assertion" && req.method === "POST") {
@@ -266,10 +271,10 @@ async function renderFedCmRoute(req: Request, sub: string): Promise<Response | n
     const accountId = body.get("account_id") ?? account.id;
     const clientId = body.get("client_id") ?? FEDCM_CLIENT_ID;
     if (accountId !== account.id) {
-      return jsonResponse({ error: "Requested account does not match the IdP session." }, {
-        status: 403,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Requested account does not match the IdP session." },
+        { status: 403, headers },
+      );
     }
     if (clientId !== FEDCM_CLIENT_ID) {
       return jsonResponse({ error: `Unknown client_id: ${clientId}` }, { status: 403, headers });
@@ -362,20 +367,22 @@ async function renderFedCmRoute(req: Request, sub: string): Promise<Response | n
       ? result.payload.sub_delegation as Record<string, unknown>
       : null;
     if (!delegation) {
-      return jsonResponse({
-        error: "not_delegated",
-        message: "Token is valid, but it does not carry a delegated authority claim.",
-      }, { status: 403 });
+      return jsonResponse(
+        {
+          error: "not_delegated",
+          message: "Token is valid, but it does not carry a delegated authority claim.",
+        },
+        { status: 403 },
+      );
     }
     const scopes = Array.isArray(delegation.scopes)
       ? delegation.scopes.map((scope) => String(scope)).filter(Boolean)
       : [];
     if (!scopes.includes(required)) {
-      return jsonResponse({
-        error: "scope_not_delegated",
-        required,
-        delegated: scopes,
-      }, { status: 403 });
+      return jsonResponse(
+        { error: "scope_not_delegated", required, delegated: scopes },
+        { status: 403 },
+      );
     }
     const responses: Record<string, unknown> = {
       calendar: {

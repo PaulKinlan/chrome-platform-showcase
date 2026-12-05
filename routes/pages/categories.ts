@@ -773,24 +773,26 @@ export function renderCategoryCard(
   const summaryHtml = renderMarkdown(r.summary ?? "", { maxChars: 280 });
   return `<li class="demo-card">
         <h3>${
-    r.demo ? `<a href="${escapeHTML(r.demo.href)}">${escapeHTML(r.name)}</a>` : escapeHTML(r.name)
-  }</h3>
+          r.demo
+            ? `<a href="${escapeHTML(r.demo.href)}">${escapeHTML(r.name)}</a>`
+            : escapeHTML(r.name)
+        }</h3>
         ${summaryHtml ? `<div class="demo-summary">${summaryHtml}</div>` : ""}
         <div class="demo-tags">
           <a class="tag" href="${
-    escapeHTML(`https://chromestatus.com/feature/${r.id}`)
-  }" target="_blank" rel="noopener">chromestatus</a>
+            escapeHTML(`https://chromestatus.com/feature/${r.id}`)
+          }" target="_blank" rel="noopener">chromestatus</a>
           ${
-    r.demo
-      ? r.demo.sameRelease
-        ? `<a class="tag tag-live" href="${escapeHTML(r.demo.href)}">demo &rarr;</a>`
-        : `<a class="tag tag-live" href="${
-          escapeHTML(r.demo.href)
-        }" title="This feature is demonstrated in the milestone it shipped in">demo in ${
-          escapeHTML(r.demo.release)
-        } &rarr;</a>`
-      : `<span class="tag tag-pending">demo pending</span>`
-  }
+            r.demo
+              ? r.demo.sameRelease
+                ? `<a class="tag tag-live" href="${escapeHTML(r.demo.href)}">demo &rarr;</a>`
+                : `<a class="tag tag-live" href="${
+                  escapeHTML(r.demo.href)
+                }" title="This feature is demonstrated in the milestone it shipped in">demo in ${
+                  escapeHTML(r.demo.release)
+                } &rarr;</a>`
+              : `<span class="tag tag-pending">demo pending</span>`
+          }
         </div>
       </li>`;
 }
@@ -838,8 +840,8 @@ ${renderSiteHeader("categories")}
     <h1>${escapeHTML(cat.label)}</h1>
     <p class="lede">${escapeHTML(cat.blurb)}</p>
     <p class="updated-line">${builtCount} of ${matching.length} demos built, across ${byMstone.size} ${
-    byMstone.size === 1 ? "release" : "releases"
-  }.</p>
+      byMstone.size === 1 ? "release" : "releases"
+    }.</p>
   </header>
 
   ${milestoneSections}

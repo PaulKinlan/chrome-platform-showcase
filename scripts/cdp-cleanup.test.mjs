@@ -138,10 +138,10 @@ test("a removal that never settles is reported UNCONFIRMED, never as deleted", a
 
   const started = Date.now();
   await assert.rejects(
-    teardownChrome({ child, userDataDir: "/tmp/dty1w1-never-settles" }, {
-      boundMs: 120,
-      remove: never,
-    }),
+    teardownChrome(
+      { child, userDataDir: "/tmp/dty1w1-never-settles" },
+      { boundMs: 120, remove: never },
+    ),
     (err) =>
       err instanceof CdpTeardownError &&
       /UNCONFIRMED/.test(err.message) &&

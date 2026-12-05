@@ -19,9 +19,10 @@ export async function handleFeatureRequest(
   if (sub !== CDT_MEASURE_ROUTE) return null;
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "POST dictionary and response text to measure compression." }, {
-      status: 405,
-    });
+    return jsonResponse(
+      { error: "POST dictionary and response text to measure compression." },
+      { status: 405 },
+    );
   }
 
   const rawMeasure = await readBoundedText(req, DEMO_BODY_LIMIT);
@@ -39,9 +40,10 @@ export async function handleFeatureRequest(
   const dictionaryBytes = encoder.encode(dictionary);
   const responseBytes = encoder.encode(response);
   if (dictionaryBytes.byteLength + responseBytes.byteLength > CDT_MAX_MEASURE_BYTES) {
-    return jsonResponse({
-      error: "Keep the dictionary and response under 64 KiB for this live demo.",
-    }, { status: 413 });
+    return jsonResponse(
+      { error: "Keep the dictionary and response under 64 KiB for this live demo." },
+      { status: 413 },
+    );
   }
 
   const actualHash = await sha256Base64(dictionaryBytes);
@@ -92,8 +94,9 @@ export async function handleFeatureRequest(
         : "No Available-Dictionary hash was advertised, so the server used the regular Brotli fallback.",
     });
   } catch (err) {
-    return jsonResponse({ error: `Compression route failed: ${(err as Error).message}` }, {
-      status: 500,
-    });
+    return jsonResponse(
+      { error: `Compression route failed: ${(err as Error).message}` },
+      { status: 500 },
+    );
   }
 }

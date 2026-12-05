@@ -92,8 +92,8 @@ export async function renderReleasePage(
 
     return `<section data-release-group>
       <h2 class="group-title" id="${escapeHTML(groupId)}">${
-      escapeHTML(label)
-    } <span class="group-count">(${group.features.length})</span></h2>
+        escapeHTML(label)
+      } <span class="group-count">(${group.features.length})</span></h2>
       <ol class="demo-list">${cards.join("")}</ol>
     </section>`;
   }));
@@ -211,18 +211,18 @@ export async function renderReleasePage(
     <div class="release-nav-bar">
       ${breadcrumbs.navigation}
       ${
-    pagerLinks
-      ? `<nav class="release-pager" aria-label="Adjacent Chrome milestones">${pagerLinks}</nav>`
-      : ""
-  }
+        pagerLinks
+          ? `<nav class="release-pager" aria-label="Adjacent Chrome milestones">${pagerLinks}</nav>`
+          : ""
+      }
     </div>
 
     <header class="lede-block">
       <div class="release-meta-strip">
         <span class="channel-pill channel-pill-${escapeHTML(tone)}">${escapeHTML(status)}</span>
         <span>${features.total} feature${
-    features.total === 1 ? "" : "s"
-  } &middot; ${builtCount} demo${builtCount === 1 ? "" : "s"} live</span>
+          features.total === 1 ? "" : "s"
+        } &middot; ${builtCount} demo${builtCount === 1 ? "" : "s"} live</span>
         ${dateRange ? `<span>Stable window: ${escapeHTML(dateRange)}</span>` : ""}
       </div>
       <h1>Chrome ${milestone} platform demos</h1>

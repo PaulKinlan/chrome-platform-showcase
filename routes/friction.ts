@@ -100,8 +100,8 @@ function renderFrictionItem(item: FrictionRecord): string {
       <p class="source-line">
         From <a href="${escapeHTML(item.route)}">${escapeHTML(item.pageTitle)}</a>
         <span class="source-path">(${escapeHTML(item.release)}/${escapeHTML(item.featureSlug)}/${
-    escapeHTML(item.conceptSlug)
-  })</span>
+          escapeHTML(item.conceptSlug)
+        })</span>
       </p>
       ${reproBlock ? `<dl class="friction-details">${reproBlock}</dl>` : ""}
       ${workaroundBlock}
@@ -487,8 +487,8 @@ ${renderSiteHeader("friction")}
       <legend>Filter by kind</legend>
       <div class="chip-row">
         <button type="button" class="filter-chip" data-kind="" aria-pressed="true">All <span class="chip-count">(${
-    escapeHTML(String(entries.length))
-  })</span></button>
+          escapeHTML(String(entries.length))
+        })</span></button>
         ${kindChips}
       </div>
     </fieldset>

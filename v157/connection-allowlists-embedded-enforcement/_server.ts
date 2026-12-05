@@ -92,14 +92,14 @@ function renderEchoRequired(req: Request): Response {
   strong.yes { color: var(--accent-emerald-dark); } strong.no { color: var(--accent-rose); }
 </style></head><body>
 <p>framed navigation request · <strong class="${
-    required !== null ? "yes" : "no"
-  }">Sec-Required-Connection-Allowlist ${
-    required !== null ? "RECEIVED: " + escapeHTML(required) : "NOT received"
-  }</strong></p>
+  required !== null ? "yes" : "no"
+}">Sec-Required-Connection-Allowlist ${
+  required !== null ? "RECEIVED: " + escapeHTML(required) : "NOT received"
+}</strong></p>
 <p>${escapeHTML(payload.note)}</p>
 <script>parent.postMessage({ type: "ca-echo-report", requiredHeaderPresent: ${
-    scriptJSON(required !== null)
-  }, requiredHeader: ${scriptJSON(required)} }, location.origin);</script>
+  scriptJSON(required !== null)
+}, requiredHeader: ${scriptJSON(required)} }, location.origin);</script>
 </body></html>`;
   return new Response(body, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
@@ -147,17 +147,17 @@ function renderWidget(req: Request): Response {
   .yes { color: var(--accent-emerald-dark); font-weight: 700; } .no { color: var(--accent-rose); font-weight: 700; }
 </style></head><body>
 <p><strong>widget</strong> · opt-in mode: ${escapeHTML(optin)}${
-    variant ? " · " + escapeHTML(variant) : ""
-  }</p>
+  variant ? " · " + escapeHTML(variant) : ""
+}</p>
 <p>response headers actually sent with this document: ${
-    Object.keys(sent).length
-      ? Object.entries(sent).map(([k, v]) => `<br>&nbsp;&nbsp;${escapeHTML(k)}: ${escapeHTML(v)}`)
-        .join("")
-      : "(none of the opt-in headers)"
-  }</p>
+  Object.keys(sent).length
+    ? Object.entries(sent).map(([k, v]) => `<br>&nbsp;&nbsp;${escapeHTML(k)}: ${escapeHTML(v)}`)
+      .join("")
+    : "(none of the opt-in headers)"
+}</p>
 <p>Sec-Required-Connection-Allowlist on my navigation request: <span class="${
-    required !== null ? "yes" : "no"
-  }">${required !== null ? escapeHTML(required) : "not received"}</span></p>
+  required !== null ? "yes" : "no"
+}">${required !== null ? escapeHTML(required) : "not received"}</span></p>
 <p id="fetches">running two real same-origin fetches…</p>
 <script>
 (async () => {

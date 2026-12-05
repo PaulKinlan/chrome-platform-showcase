@@ -22,8 +22,8 @@ export async function renderConformanceIndex(): Promise<string> {
       <td><a href="${escapeHTML(href)}">${escapeHTML(label)}</a></td>
       <td class="num">${s.assertions.length}</td>
       <td>${
-      s.assertions.map((a) => `<code class="kind">${escapeHTML(a.kind)}</code>`).join(" ")
-    }</td>
+        s.assertions.map((a) => `<code class="kind">${escapeHTML(a.kind)}</code>`).join(" ")
+      }</td>
     </tr>`;
   }).join("");
 
@@ -52,8 +52,8 @@ ${renderSiteHeader("conformance")}
     <h1>Spec-vs-implementation probes</h1>
     <p class="lede">Each suite is a list of assertions drawn from the spec text. Click into one and your browser runs the assertions live — Chrome stable, Chrome canary, Firefox, and Safari each give their own verdict. This is the live "does it actually work the way the spec says" matrix.</p>
     <p class="updated-line">${all.length} suite${
-    all.length === 1 ? "" : "s"
-  } · ${totalAssertions} total assertion${totalAssertions === 1 ? "" : "s"}</p>
+      all.length === 1 ? "" : "s"
+    } · ${totalAssertions} total assertion${totalAssertions === 1 ? "" : "s"}</p>
     <div class="home-actions">
       <a class="action-btn action-btn-primary" href="/conformance/run-all/">Run all suites in browser &rarr;</a>
     </div>
@@ -63,9 +63,9 @@ ${renderSiteHeader("conformance")}
   <table>
     <thead><tr><th>page</th><th>assertions</th><th>kinds</th></tr></thead>
     <tbody>${
-    rows ||
-    `<tr><td colspan="3">No conformance suites yet. Generate them with the conformance-author subagent.</td></tr>`
-  }</tbody>
+      rows ||
+      `<tr><td colspan="3">No conformance suites yet. Generate them with the conformance-author subagent.</td></tr>`
+    }</tbody>
   </table>
   </div>
 

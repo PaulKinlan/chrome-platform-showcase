@@ -49,9 +49,10 @@ function unauthorizedResponse(): Response {
 function throttledResponse(retryAfterSeconds: number): Response {
   // Deliberately says nothing about whether a password is configured, and sends no
   // www-authenticate: this is a wait, not an invitation to retry immediately.
-  return jsonResponse({
-    error: "Too many failed authentication attempts from this source. Try again later.",
-  }, { status: 429, headers: { "retry-after": String(retryAfterSeconds) } });
+  return jsonResponse(
+    { error: "Too many failed authentication attempts from this source. Try again later." },
+    { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
+  );
 }
 
 function isAuthorized(req: Request): boolean {
@@ -191,10 +192,10 @@ export async function handleDemoTelemetryRoute(
   }
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "POST a JSON demo telemetry payload to this endpoint." }, {
-      status: 405,
-      headers: { allow: "GET, POST" },
-    });
+    return jsonResponse(
+      { error: "POST a JSON demo telemetry payload to this endpoint." },
+      { status: 405, headers: { allow: "GET, POST" } },
+    );
   }
 
   if (!sameOriginTelemetry(req, url)) {
@@ -217,9 +218,10 @@ export async function handleDemoTelemetryRoute(
     payload = null;
   }
   if (!payload) {
-    return jsonResponse({ error: "Telemetry payload did not match the accepted schema." }, {
-      status: 400,
-    });
+    return jsonResponse(
+      { error: "Telemetry payload did not match the accepted schema." },
+      { status: 400 },
+    );
   }
 
   const page = stringValue(payload.page, 1000) ?? url.searchParams.get("page") ?? "";

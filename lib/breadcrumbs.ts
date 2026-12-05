@@ -19,13 +19,13 @@ export function renderBreadcrumbs(
   const navigation = `<nav class="breadcrumbs" aria-label="Breadcrumb">
     <ol>
       ${
-    items.map((item, index) => {
-      const current = index === items.length - 1;
-      return current
-        ? `<li aria-current="page"><span>${escapeHTML(item.name)}</span></li>`
-        : `<li><a href="${escapeHTML(item.path)}">${escapeHTML(item.name)}</a></li>`;
-    }).join("\n      ")
-  }
+        items.map((item, index) => {
+          const current = index === items.length - 1;
+          return current
+            ? `<li aria-current="page"><span>${escapeHTML(item.name)}</span></li>`
+            : `<li><a href="${escapeHTML(item.path)}">${escapeHTML(item.name)}</a></li>`;
+        }).join("\n      ")
+      }
     </ol>
   </nav>`;
 

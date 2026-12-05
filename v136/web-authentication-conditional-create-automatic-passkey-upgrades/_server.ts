@@ -100,34 +100,37 @@ export async function handleFeatureRequest(req: Request, sub: string): Promise<R
     const userName = stringValue(body.userName, "ada@example.com");
     const password = stringValue(body.password);
     if (!password) {
-      return jsonResponse({ error: "Password is required for the demo sign-in." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Password is required for the demo sign-in." },
+        { status: 400, headers },
+      );
     }
     session.userName = userName;
     session.authenticated = true;
     session.challenge = randomBase64Url(32);
-    return jsonResponse({
-      ...autoPasskeyPayload(session),
-      publicKey: {
-        rp: { name: "chrome-platform-showcase", id: webAuthnRpId(req) },
-        user: {
-          id: base64UrlEncode(new TextEncoder().encode(userName)),
-          name: userName,
-          displayName: userName,
+    return jsonResponse(
+      {
+        ...autoPasskeyPayload(session),
+        publicKey: {
+          rp: { name: "chrome-platform-showcase", id: webAuthnRpId(req) },
+          user: {
+            id: base64UrlEncode(new TextEncoder().encode(userName)),
+            name: userName,
+            displayName: userName,
+          },
+          challenge: session.challenge,
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          excludeCredentials: session.credentials.map((credential) => ({
+            type: "public-key",
+            id: credential.id,
+          })),
+          authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+          timeout: 60000,
+          attestation: "none",
         },
-        challenge: session.challenge,
-        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-        excludeCredentials: session.credentials.map((credential) => ({
-          type: "public-key",
-          id: credential.id,
-        })),
-        authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
-        timeout: 60000,
-        attestation: "none",
       },
-    }, { headers });
+      { headers },
+    );
   }
 
   if (route === "/register" && req.method === "POST") {
@@ -139,28 +142,28 @@ export async function handleFeatureRequest(req: Request, sub: string): Promise<R
       new TextDecoder().decode(base64UrlDecode(stringValue(response.clientDataJSON))),
     );
     if (!session.authenticated) {
-      return jsonResponse({ error: "Complete the backend sign-in first." }, {
-        status: 401,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Complete the backend sign-in first." },
+        { status: 401, headers },
+      );
     }
     if (clientData.type !== "webauthn.create") {
-      return jsonResponse({ error: "Expected webauthn.create client data." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Expected webauthn.create client data." },
+        { status: 400, headers },
+      );
     }
     if (!session.challenge || clientData.challenge !== session.challenge) {
-      return jsonResponse({ error: "Challenge did not match this sign-in session." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Challenge did not match this sign-in session." },
+        { status: 400, headers },
+      );
     }
     if (clientData.origin !== new URL(req.url).origin) {
-      return jsonResponse({ error: `Origin mismatch: ${clientData.origin}` }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: `Origin mismatch: ${clientData.origin}` },
+        { status: 400, headers },
+      );
     }
 
     const rawId = stringValue(body.rawId) || stringValue(body.id);

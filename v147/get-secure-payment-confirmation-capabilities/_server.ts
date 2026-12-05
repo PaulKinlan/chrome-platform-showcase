@@ -448,27 +448,30 @@ async function renderSpcAuthRoute(req: Request, sub: string): Promise<Response |
     session.registerChallenge = randomBase64Url(32);
     session.authChallenge = null;
     recordSpcAuthEvent(session, "register-options", "Issued server registration challenge.");
-    return jsonResponse({
-      publicKey: {
-        challenge: session.registerChallenge,
-        rp: { id: session.rpId, name: "Chrome Platform Showcase SPC" },
-        user: {
-          id: session.userId,
-          name: session.userName,
-          displayName: session.userName,
+    return jsonResponse(
+      {
+        publicKey: {
+          challenge: session.registerChallenge,
+          rp: { id: session.rpId, name: "Chrome Platform Showcase SPC" },
+          user: {
+            id: session.userId,
+            name: session.userName,
+            displayName: session.userName,
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: {
+            authenticatorAttachment: stringValue(body.authenticatorAttachment, "platform"),
+            residentKey: "preferred",
+            userVerification: stringValue(body.userVerification, "required"),
+          },
+          timeout: 60000,
+          attestation: "none",
+          extensions: { payment: { isPayment: true } },
         },
-        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-        authenticatorSelection: {
-          authenticatorAttachment: stringValue(body.authenticatorAttachment, "platform"),
-          residentKey: "preferred",
-          userVerification: stringValue(body.userVerification, "required"),
-        },
-        timeout: 60000,
-        attestation: "none",
-        extensions: { payment: { isPayment: true } },
+        ...spcAuthPayload(session),
       },
-      ...spcAuthPayload(session),
-    }, { headers });
+      { headers },
+    );
   }
 
   if (route === "/register" && req.method === "POST") {
@@ -482,19 +485,19 @@ async function renderSpcAuthRoute(req: Request, sub: string): Promise<Response |
       return jsonResponse({ verified: true, ...spcAuthPayload(session) }, { headers });
     } catch (error) {
       recordSpcAuthEvent(session, "register-rejected", String((error as Error).message));
-      return jsonResponse({ error: String((error as Error).message), ...spcAuthPayload(session) }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: String((error as Error).message), ...spcAuthPayload(session) },
+        { status: 400, headers },
+      );
     }
   }
 
   if (route === "/challenge-options" && req.method === "POST") {
     if (!session.credential) {
-      return jsonResponse({ error: "Register a credential before requesting a challenge." }, {
-        status: 409,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Register a credential before requesting a challenge." },
+        { status: 409, headers },
+      );
     }
     const parsedBody = await requestJson(req);
     if (!parsedBody.ok) return parsedBody.response;
@@ -507,32 +510,35 @@ async function renderSpcAuthRoute(req: Request, sub: string): Promise<Response |
       createdAt: new Date().toISOString(),
     };
     recordSpcAuthEvent(session, "challenge-options", "Issued server authentication challenge.");
-    return jsonResponse({
-      publicKey: {
-        challenge: session.authChallenge,
-        rpId: session.credential.rpId,
-        allowCredentials: [{
-          type: "public-key",
-          id: session.credential.rawId,
-          transports: ["internal", "hybrid", "usb", "nfc", "ble"],
-        }],
-        userVerification: stringValue(body.userVerification, "required"),
-        timeout: 60000,
-        extensions: {
-          payment: {
-            isPayment: true,
-            payeeOrigin: new URL(req.url).origin,
-            total: {
-              currency: session.payment.currency,
-              value: session.payment.amount,
+    return jsonResponse(
+      {
+        publicKey: {
+          challenge: session.authChallenge,
+          rpId: session.credential.rpId,
+          allowCredentials: [{
+            type: "public-key",
+            id: session.credential.rawId,
+            transports: ["internal", "hybrid", "usb", "nfc", "ble"],
+          }],
+          userVerification: stringValue(body.userVerification, "required"),
+          timeout: 60000,
+          extensions: {
+            payment: {
+              isPayment: true,
+              payeeOrigin: new URL(req.url).origin,
+              total: {
+                currency: session.payment.currency,
+                value: session.payment.amount,
+              },
+              instrument: { displayName: session.payment.merchant, icon: "" },
+              rpId: session.credential.rpId,
             },
-            instrument: { displayName: session.payment.merchant, icon: "" },
-            rpId: session.credential.rpId,
           },
         },
+        ...spcAuthPayload(session),
       },
-      ...spcAuthPayload(session),
-    }, { headers });
+      { headers },
+    );
   }
 
   if (route === "/verify" && req.method === "POST") {
@@ -550,10 +556,10 @@ async function renderSpcAuthRoute(req: Request, sub: string): Promise<Response |
       return jsonResponse({ ...verification, ...spcAuthPayload(session) }, { headers });
     } catch (error) {
       recordSpcAuthEvent(session, "verify-rejected", String((error as Error).message));
-      return jsonResponse({ error: String((error as Error).message), ...spcAuthPayload(session) }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: String((error as Error).message), ...spcAuthPayload(session) },
+        { status: 400, headers },
+      );
     }
   }
 

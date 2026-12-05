@@ -168,17 +168,15 @@ export async function renderIndex(channels: Channels): Promise<string> {
     </li>`;
   }).join("");
 
-  const hubCards = EXPLORE_LENSES.map((lens) =>
-    `<li class="hub-card">
+  const hubCards = EXPLORE_LENSES.map((lens) => `<li class="hub-card">
       <a class="hub-card-link" href="${escapeHTML(lens.href)}">
         <span class="hub-card-kicker">${escapeHTML(lens.kicker)}</span>
         <span class="hub-card-title">${
-      escapeHTML(lens.title)
-    } <span aria-hidden="true">&rarr;</span></span>
+          escapeHTML(lens.title)
+        } <span aria-hidden="true">&rarr;</span></span>
         <p class="hub-card-blurb">${escapeHTML(lens.blurb)}</p>
       </a>
-    </li>`
-  ).join("");
+    </li>`).join("");
 
   const archiveCards = archivedReleases.map((r) => {
     const count = countsByRelease.get(r.mstone) ?? 0;
@@ -236,13 +234,13 @@ export async function renderIndex(channels: Channels): Promise<string> {
     </section>
 
     ${
-    archivedReleases.length > 0
-      ? `<section aria-labelledby="archive-heading">
+      archivedReleases.length > 0
+        ? `<section aria-labelledby="archive-heading">
       <h2 id="archive-heading">All other milestones <span class="section-kicker">${archivedReleases.length} releases</span></h2>
       <ol class="archive-grid">${archiveCards}</ol>
     </section>`
-      : ""
-  }
+        : ""
+    }
 
     <section aria-labelledby="how-heading">
       <h2 id="how-heading">How it works <span class="section-kicker">Colophon</span></h2>

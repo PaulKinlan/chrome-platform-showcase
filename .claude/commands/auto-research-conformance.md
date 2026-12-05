@@ -33,8 +33,8 @@ For each milestone:
    route and confirm the assertions execute in-browser. Use Chrome Canary when useful for future
    milestones. If `chrome-devtools-mcp` is unavailable, mark the browser verification blocked and do
    not substitute another browser tool.
-7. Commit and push each generated `conformance.json` on its own:
-   `git add <file> && git commit -m "conformance: v<N>/<feature>" && git push`.
+7. Commit and push each generated `conformance.json` on its own: `git add <file> && git commit -m
+   "conformance: v<N>/<feature>" && git push`.
 
 Use subagents if available, one per milestone, with at most four running at once. If a push races,
 pull/rebase and retry the push for the already-created commit. After the pass, run `npm run fmt` and

@@ -54,10 +54,10 @@ export async function renderProfileTelemetryRoute(
   }
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "POST a JSON profiling payload to this endpoint." }, {
-      status: 405,
-      headers: { allow: "GET, POST" },
-    });
+    return jsonResponse(
+      { error: "POST a JSON profiling payload to this endpoint." },
+      { status: 405, headers: { allow: "GET, POST" } },
+    );
   }
 
   const boundedProfile = await readBoundedText(
@@ -90,9 +90,10 @@ export async function renderProfileTelemetryRoute(
   profileTelemetryEvents.unshift(event);
   profileTelemetryEvents.splice(50);
 
-  return jsonResponse({ accepted: true, event, recent: profileTelemetryEvents.slice(0, 5) }, {
-    status: 202,
-  });
+  return jsonResponse(
+    { accepted: true, event, recent: profileTelemetryEvents.slice(0, 5) },
+    { status: 202 },
+  );
 }
 
 export async function handleProfileTelemetryRoute(req: Request): Promise<Response | null> {

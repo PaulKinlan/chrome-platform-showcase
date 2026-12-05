@@ -56,12 +56,12 @@ export function renderFeatureCatalogueRows(rows: FeatureCatalogueRow[]): string 
       <td><a href="${escapeHTML(r.href)}">${escapeHTML(r.name)}</a></td>
       <td><span class="release-status">v${r.canonicalMstone}</span>${lineageBadge}</td>
       <td><span class="tag">${escapeHTML(cat)}</span> ${
-      r.probe ? `<span class="tag tag-compat" data-compat-badge hidden>…</span>` : ""
-    }</td>
+        r.probe ? `<span class="tag tag-compat" data-compat-badge hidden>…</span>` : ""
+      }</td>
       <td>
         <a class="tag tag-chromestatus" href="${
-      escapeHTML(`https://chromestatus.com/feature/${r.id}`)
-    }" target="_blank" rel="noopener">ChromeStatus &nearr;</a>
+          escapeHTML(`https://chromestatus.com/feature/${r.id}`)
+        }" target="_blank" rel="noopener">ChromeStatus &nearr;</a>
         <a class="tag tag-live" href="${escapeHTML(r.href)}">demo &rarr;</a>
       </td>
     </tr>`;

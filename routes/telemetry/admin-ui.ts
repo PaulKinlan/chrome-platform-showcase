@@ -53,8 +53,8 @@ export function renderAdminDashboard(
       <td><a href="${escapeHTML(event.page || "#")}">${escapeHTML(event.page || "unknown")}</a></td>
       <td>${escapeHTML(event.userAgent.slice(0, 90))}</td>
       <td><details><summary>${event.bodyBytes} bytes</summary><pre>${
-      escapeHTML(payload)
-    }</pre></details></td>
+        escapeHTML(payload)
+      }</pre></details></td>
     </tr>`;
   }).join("");
 
@@ -89,8 +89,8 @@ export function renderAdminDashboard(
     <h1>Demo telemetry events</h1>
     <p class="lede">Runtime evidence from demo pages: errors, assertions, interactions, resource failures, and selected performance signals. Event retrieval is protected by <code>showcase_password</code>.</p>
     <p class="updated-line">storage: ${
-    escapeHTML(storage)
-  } · showing latest ${limit} requested / ${events.length} returned</p>
+      escapeHTML(storage)
+    } · showing latest ${limit} requested / ${events.length} returned</p>
   </header>
   <div class="summary">
     <div class="card"><strong>${summary.total}</strong>Total events</div>
