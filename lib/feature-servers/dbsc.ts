@@ -229,13 +229,16 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
       `${DBSC_LONG_COOKIE}=${session.id}; ${dbscCookieAttributes(req, DBSC_LONG_COOKIE_MAX_AGE)}`,
     );
     headers.set("Secure-Session-Registration", dbscRegistrationHeader(req, session));
-    return jsonResponse({
-      message: "Login accepted. Browser can now register a device-bound session.",
-      registrationHeader: dbscRegistrationHeader(req, session),
-      challenge: session.loginChallenge,
-      authorization: session.authorization,
-      ...dbscSessionState(req, session),
-    }, { headers });
+    return jsonResponse(
+      {
+        message: "Login accepted. Browser can now register a device-bound session.",
+        registrationHeader: dbscRegistrationHeader(req, session),
+        challenge: session.loginChallenge,
+        authorization: session.authorization,
+        ...dbscSessionState(req, session),
+      },
+      { headers },
+    );
   }
 
   if (route === "/state") {
@@ -245,9 +248,10 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
   if (route === "/register" && req.method === "POST") {
     const session = getDbscSessionFromRequest(req);
     if (!session?.loginChallenge) {
-      return jsonResponse({ error: "No DBSC login challenge is pending for this session." }, {
-        status: 400,
-      });
+      return jsonResponse(
+        { error: "No DBSC login challenge is pending for this session." },
+        { status: 400 },
+      );
     }
     const parsedBody = await requestJson(req);
     if (!parsedBody.ok) return parsedBody.response;
@@ -278,20 +282,24 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
         dbscCookieAttributes(req, DBSC_SHORT_COOKIE_MAX_AGE)
       }`,
     );
-    return jsonResponse({
-      message: "Registration proof verified. Short-lived session cookie issued.",
-      proofVerified: true,
-      instructions: dbscInstructions(req, session),
-      ...dbscSessionState(req, session),
-    }, { headers });
+    return jsonResponse(
+      {
+        message: "Registration proof verified. Short-lived session cookie issued.",
+        proofVerified: true,
+        instructions: dbscInstructions(req, session),
+        ...dbscSessionState(req, session),
+      },
+      { headers },
+    );
   }
 
   if (route === "/resource") {
     const session = getDbscSessionFromRequest(req);
     if (!session?.publicKeyJwk) {
-      return jsonResponse({ error: "Register a DBSC session before calling this resource." }, {
-        status: 401,
-      });
+      return jsonResponse(
+        { error: "Register a DBSC session before calling this resource." },
+        { status: 401 },
+      );
     }
     const cookies = parseCookies(req);
     const shortCookieValid = Boolean(
@@ -305,12 +313,15 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
       recordDbscEvent(session, "resource-blocked", "Short-lived cookie missing or expired.");
       const headers = new Headers();
       headers.set("Secure-Session-Challenge", dbscChallengeHeader(session));
-      return jsonResponse({
-        error: "Short-lived cookie missing or expired. Refresh proof required.",
-        challenge: session.refreshChallenge,
-        sessionId: session.id,
-        ...dbscSessionState(req, session),
-      }, { status: 401, headers });
+      return jsonResponse(
+        {
+          error: "Short-lived cookie missing or expired. Refresh proof required.",
+          challenge: session.refreshChallenge,
+          sessionId: session.id,
+          ...dbscSessionState(req, session),
+        },
+        { status: 401, headers },
+      );
     }
 
     recordDbscEvent(session, "resource-ok", "Protected resource accepted the short-lived cookie.");
@@ -340,18 +351,22 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
       recordDbscEvent(session, "refresh-challenge", "Issued refresh challenge.");
       const headers = new Headers();
       headers.set("Secure-Session-Challenge", dbscChallengeHeader(session));
-      return jsonResponse({
-        message: "Refresh challenge issued. Sign it with the bound key.",
-        challenge: session.refreshChallenge,
-        sessionId: session.id,
-        ...dbscSessionState(req, session),
-      }, { status: 403, headers });
+      return jsonResponse(
+        {
+          message: "Refresh challenge issued. Sign it with the bound key.",
+          challenge: session.refreshChallenge,
+          sessionId: session.id,
+          ...dbscSessionState(req, session),
+        },
+        { status: 403, headers },
+      );
     }
 
     if (!session.refreshChallenge) {
-      return jsonResponse({ error: "No refresh challenge is pending for this session." }, {
-        status: 400,
-      });
+      return jsonResponse(
+        { error: "No refresh challenge is pending for this session." },
+        { status: 400 },
+      );
     }
 
     const verified = await verifyDbscJwt(proof, session.refreshChallenge, session.publicKeyJwk);
@@ -372,12 +387,15 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
         dbscCookieAttributes(req, DBSC_SHORT_COOKIE_MAX_AGE)
       }`,
     );
-    return jsonResponse({
-      message: "Refresh proof verified. Short-lived cookie renewed.",
-      proofVerified: true,
-      instructions: dbscInstructions(req, session),
-      ...dbscSessionState(req, session),
-    }, { headers });
+    return jsonResponse(
+      {
+        message: "Refresh proof verified. Short-lived cookie renewed.",
+        proofVerified: true,
+        instructions: dbscInstructions(req, session),
+        ...dbscSessionState(req, session),
+      },
+      { headers },
+    );
   }
 
   if (route === "/expire" && req.method === "POST") {
@@ -391,10 +409,10 @@ export async function handleDbscRequest(req: Request, sub: string): Promise<Resp
       "set-cookie",
       `${DBSC_SHORT_COOKIE}=; ${dbscCookieAttributes(req, 0)}`,
     );
-    return jsonResponse({
-      message: "Short-lived cookie expired.",
-      ...dbscSessionState(req, session),
-    }, { headers });
+    return jsonResponse(
+      { message: "Short-lived cookie expired.", ...dbscSessionState(req, session) },
+      { headers },
+    );
   }
 
   if (route === "/reset" && req.method === "POST") {

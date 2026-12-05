@@ -2667,7 +2667,7 @@ directly.
   5-min rule removal, Spec matrix & reuse predictor
 - Suggested additions:
   - Real echo route: add a Deno endpoint that returns request headers/status/timing so Remove
-    <link rel=prefetch> five-minute rule can be observed instead of described.
+    <link rel="prefetch"> five-minute rule can be observed instead of described.
   - Waterfall debugger: simulate cold/warm cache, redirect, cross-origin, and failure cases, then
     annotate the exact browser decision points.
   - Production checklist tool: paste a URL/header/config and get pass/fail guidance plus the minimum
@@ -4503,8 +4503,8 @@ directly.
 - Priority: High
 - Current framing: In https://github.com/w3c/csswg-drafts/issues/11645#issuecomment-2701601350 it
   was resolved to replace `string` attr() type with `raw-string`, see:
-  https://drafts.csswg.org/css-values-5/#attr-notation. Change attr() syntax, so that
-  `attr(data-foo string)` will now become `attr(data-foo raw-string)`.
+  https://drafts.csswg.org/css-values-5/#attr-notation. Change attr() syntax, so that `attr(data-foo
+  string)` will now become `attr(data-foo raw-string)`.
 - Existing concepts: attr() raw-string, raw-string Tester, Syntax migration
 - Suggested additions:
   - Real echo route: add a Deno endpoint that returns request headers/status/timing so Rename
@@ -4604,10 +4604,11 @@ directly.
 - Path: `v136/update-progressevent-to-use-double-type-for-loaded-and-total/`
 - Area: General web platform
 - Priority: Medium
-- Current framing: The ProgressEvent has attributes `loaded` and `total` indicating the progress,
-  and their type is `unsigned long long` now. With this feature, the type for these two attributes
-  is changed to `double` instead, which gives the developer more control over the value. For
-  example, the developers can now create a ProgressEvent with the `total` of 1 and the `load
+- Current framing: The ProgressEvent has attributes ``loaded`` and ``total`` indicating the
+  progress, and their type is ``unsigned long long`` now. With this feature, the type for these two
+  attributes is changed to ``double`` instead, which gives the developer more control over the
+  value. For example, the developers can now create a ProgressEvent with the ``total`` of 1 and the
+  `load
 - Existing concepts: AI streaming progress, Overflow Stress Test, ProgressEvent double
 - Suggested additions:
   - Capability probe and fallback explorer for Update ProgressEvent to use double type for 'loaded'
@@ -5683,9 +5684,10 @@ directly.
 - Area: Storage, databases, and offline data
 - Priority: Medium
 - Current framing: Currently, when the web platform wants to tell you when you've exceeded quota, it
-  will use `DOMException` with the specific `name` property set to `QuotaExceededError`. However
-  this does not allow carrying additional information. This proposes removing "QuotaExceededError"
-  from the list of built-in `DOMException` names, and instead creates a class name `Q
+  will use ``DOMException`` with the specific ``name`` property set to ``QuotaExceededError``.
+  However this does not allow carrying additional information. This proposes removing
+  "QuotaExceededError" from the list of built-in ``DOMException`` names, and instead creates a class
+  name `Q
 - Existing concepts: Error Catching Guide, QuotaExceededError, Storage-pressure dialog
 - Suggested additions:
   - Quota/data lifecycle dashboard: write/read/delete test records and show quota, persistence,

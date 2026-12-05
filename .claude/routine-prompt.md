@@ -157,13 +157,13 @@ the ChromeStatus feature id linked from its index (concept demos live in
 `v<N>/<feature-slug>/<concept-slug>/`; a `blocked` feature carries a `_status.json` marker). Emit
 the route manifest with `npm run route-manifest` (or `node scripts/route-manifest.mjs`) and run the
 gate with `npm run check-routes` (or `node scripts/check-routes.mjs`) before every push. Record any
-exceptional removal/rename/move/identity-change in `migrations.json`
-(`{ id, action, from, to, reason, evidence, date }`); a `move`/`alias` there also keeps the old URL
-alive via the 301 redirect in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json`
-is the offline fallback baseline. This matters most for **incomplete** features (Step 3): you are
-fixing an existing published demo in place — read its implementation, its git history, and the
-manifest first, then add the missing concepts as NEW slugs; never rename or regenerate the existing
-published route/concepts to make room.
+exceptional removal/rename/move/identity-change in `migrations.json` (`{ id, action, from, to,
+reason, evidence, date }`); a `move`/`alias` there also keeps the old URL alive via the 301 redirect
+in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json` is the offline fallback
+baseline. This matters most for **incomplete** features (Step 3): you are fixing an existing
+published demo in place — read its implementation, its git history, and the manifest first, then add
+the missing concepts as NEW slugs; never rename or regenerate the existing published route/concepts
+to make room.
 
 ## Mobile + desktop parity — every demo usable on both, or honestly unsupported with recorded evidence
 
@@ -220,9 +220,9 @@ APIs.
   overflow", "accessible popover dismissal", "stream progress without INP regressions"), retain the
   relevant recommendation ids + evidence, and apply them — or record a justified exception.
 - **Canonical source, no stale fork.** Invoke the canonical skill; if the repo needs a scripted
-  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` /
-  `retrieve "<id>"`) rather than copying guide text into the repo. Record the skill **source +
-  version / update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
+  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` / `retrieve
+  "<id>"`) rather than copying guide text into the repo. Record the skill **source + version /
+  update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
 - **Process validation — missing guidance is an INCOMPLETE build/critique, not a pass.** Every
   frontend change must identify which guidance was consulted (ids/queries) and how it was applied or
   why excepted. Record this in the demo's critique artifact (`guidanceConsulted`) and enforce it: a
@@ -246,16 +246,16 @@ APIs.
 > `conformance/cross-project/` (`mobile-desktop-parity.json`, `modern-web-guidance.json`) — no
 > existing `v<N>/**/conformance.json` is edited, weakened, or deleted; only new suites are ADDED.
 > Per-demo support lives in git-tracked per-feature `v<N>/<feature-slug>/_support.json` sidecars
-> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and
-> `npm run responsive-check -- <id> --merge`, and merged into the route manifest. Validate with
-> `npm run responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
+> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and `npm run
+> responsive-check -- <id> --merge`, and merged into the route manifest. Validate with `npm run
+> responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
 > overflow + console/network clean and screenshots both classes; a genuinely-unavailable class is
 > `blocked` with evidence, NEVER a fake pass) and `npm run overflow-scan` (cheap seed →
 > `needs-review`, never `ok`). Report coverage with `npm run responsive-support -- report`; the gate
 > (`npm run check-routes`) reports the mobile/desktop denominators and enforces the rules above
 > before every push. The modern-web-guidance skill source + version + update path is recorded in
-> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback
-> `npx -y modern-web-guidance@latest`; no vendored copy).
+> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback `npx -y
+> modern-web-guidance@latest`; no vendored copy).
 
 ## Toolset & verification environment (READ — this is how you run standalone in the cloud)
 
@@ -265,20 +265,21 @@ and a later manual sweep caught the defects. That ends here: do the research and
 the tools you DO have.
 
 - **Tooling is Node + npm.** Run `npm ci` once after checkout (Node 22.18+; the cloud image has it),
-  then every command is `npm run <script>` (pass flags after `--`, e.g.
-  `npm run responsive-check -- <id> --merge`). Deno has been removed: never install it or run
-  `deno`, and never add `Deno.*` calls or `jsr:`/`npm:`/`deno.land` imports.
+  then every command is `npm run <script>` (pass flags after `--`, e.g. `npm run responsive-check --
+  <id> --merge`). Deno has been removed: never install it or run `deno`, and never add `Deno.*`
+  calls or `jsr:`/`npm:`/`deno.land` imports.
 - **Research (Step 5c) via `curl`.** The chromestatus detail gives you the reference URLs — `curl`
-  each one. For Chromium source, use gitiles raw (curl-able), e.g. the real flag list:
-  `curl -s "https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/platform/runtime_enabled_features.json5?format=TEXT" | base64 -d | grep -i "<Name>"`.
-  Search code/issues/CLs via their URLs where curl returns useful text; when a page is a JS app that
-  curl can't render, fall back to the spec/explainer/MDN text you can fetch. Best-effort is fine —
-  the point is to ground the demo in real material, not to hit every source.
+  each one. For Chromium source, use gitiles raw (curl-able), e.g. the real flag list: `curl -s
+  "https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/platform/runtime_enabled_features.json5?format=TEXT"
+  | base64 -d | grep -i "<Name>"`. Search code/issues/CLs via their URLs where curl returns useful
+  text; when a page is a JS app that curl can't render, fall back to the spec/explainer/MDN text you
+  can fetch. Best-effort is fine — the point is to ground the demo in real material, not to hit
+  every source.
 - **Verification via headless Chrome + Read.** You have no `chrome-devtools-mcp`, so drive Chrome
   from Bash: `npm run start` in the background, then a headless run to capture DOM and a SCREENSHOT,
-  e.g.
-  `google-chrome --headless=new --screenshot=/tmp/shot.png --window-size=1280,2000 --dump-dom "http://localhost:3000/v<N>/<feature>/<concept>/" > /tmp/dom.html`
-  (use `chromium`/`chromium-browser` if that's the binary; Canary when the milestone needs it). Then
+  e.g. `google-chrome --headless=new --screenshot=/tmp/shot.png --window-size=1280,2000 --dump-dom
+  "http://localhost:3000/v<N>/<feature>/<concept>/" > /tmp/dom.html` (use
+  `chromium`/`chromium-browser` if that's the binary; Canary when the milestone needs it). Then
   **`Read /tmp/shot.png`** to inspect geometry/contrast visually and grep `/tmp/dom.html` for the
   expected state. For interaction, script it with a small headless Puppeteer/Node+CDP snippet run
   via Bash, or at minimum load the post- interaction state via a URL param / autorun hook and
@@ -562,8 +563,8 @@ Name each concept with a short evocative title. Slug it with the same rules.
 
 Write concrete, empirical prose. State what the API did, what broke, which Chrome version and date
 you observed it on, and what workaround held. Avoid AI-slop filler ("delve", "unlock the power",
-"seamless", "game-changer", "harness", "elevate", "cutting-edge", "tapestry"). Checked by
-`npm run check:writing`.
+"seamless", "game-changer", "harness", "elevate", "cutting-edge", "tapestry"). Checked by `npm run
+check:writing`.
 
 ## Step 7: Build the files
 
@@ -588,13 +589,12 @@ For any per-demo inline `<style>` block:
   (12.9:1), `--text-muted` on `--bg-paper` (5.7:1). Examples that fail: any medium-grey hex like
   #999 with white text (~2.8:1).
 - **Common trap**: badges/tags styled with `background: #999; color: #fff;`. This fails AA. Use
-  `background: var(--text-black); color: var(--bg-ivory);` or
-  `background: var(--bg-stone); color: var(--text-charcoal);` instead.
-- **Selected/active button states**: when you flip the parent to dark
-  (`background: var(--text-black); color: var(--bg-ivory);`), ALSO write a rule for any nested
-  badge/tag elements so they invert correspondingly (e.g.
-  `.button.active .badge { background: var(--bg-ivory); color: var(--text-black); }`). Don't leave
-  nested elements at their default colours.
+  `background: var(--text-black); color: var(--bg-ivory);` or `background: var(--bg-stone); color:
+  var(--text-charcoal);` instead.
+- **Selected/active button states**: when you flip the parent to dark (`background:
+  var(--text-black); color: var(--bg-ivory);`), ALSO write a rule for any nested badge/tag elements
+  so they invert correspondingly (e.g. `.button.active .badge { background: var(--bg-ivory); color:
+  var(--text-black); }`). Don't leave nested elements at their default colours.
 - Status colours (green/red/amber) can use `--accent-emerald`, `--accent-rose`, `#b87b00` for amber,
   but only on a near-white background. On a dark background, swap to the lighter complement.
 
@@ -776,13 +776,13 @@ Log channels, per-milestone counts, features built (SHA + live URL), any `_serve
 - Never overwrite existing `v<N>/<slug>/`.
 - Never edit outside `v<N>/` and `/tmp`. `server.ts`, `routes/`, `lib/`, `public/`, `package.json`,
   `scripts/`, `CLAUDE.md`, and existing `conformance.json` suites are off-limits. Per-feature
-  support sidecars (`v<N>/<feature-slug>/_support.json`, updated via
-  `npm run responsive-check -- <id> --merge`) and co-located feature handlers
-  (`v<N>/<feature-slug>/_server.ts`) live inside `v<N>/`, so you may write them freely; the ONLY
-  outside-`v<N>/` generated output you may write is `reports/responsive/` (screenshots and
-  gitignored `reports/responsive/last-run.json`). Do NOT run `npm run demo-index` or commit
-  `demo-index.json` or `reports/responsive/last-run.json` — `demo-index.json` is synthesized
-  automatically at Worker build time (and computed on demand locally) and both files are gitignored.
+  support sidecars (`v<N>/<feature-slug>/_support.json`, updated via `npm run responsive-check --
+  <id> --merge`) and co-located feature handlers (`v<N>/<feature-slug>/_server.ts`) live inside
+  `v<N>/`, so you may write them freely; the ONLY outside-`v<N>/` generated output you may write is
+  `reports/responsive/` (screenshots and gitignored `reports/responsive/last-run.json`). Do NOT run
+  `npm run demo-index` or commit `demo-index.json` or `reports/responsive/last-run.json` —
+  `demo-index.json` is synthesized automatically at Worker build time (and computed on demand
+  locally) and both files are gitignored.
 - Run `npm run check-routes` (read-only) before every push; it must PASS. Never destructively
   replace a published route/slug/identity — add new slugs, patch existing demos in the smallest way.
 - Each run pushes to its own `claude/*` branch and opens one PR; a human merges it. Stack on the

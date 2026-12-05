@@ -67,12 +67,12 @@ the ChromeStatus feature id linked from its index (concept demos live in
 `v<N>/<feature-slug>/<concept-slug>/`; a `blocked` feature carries a `_status.json` marker). Emit
 the route manifest with `npm run route-manifest` (or `node scripts/route-manifest.mjs`) and run the
 gate with `npm run check-routes` (or `node scripts/check-routes.mjs`) before every push. Record any
-exceptional removal/rename/move/identity-change in `migrations.json`
-(`{ id, action, from, to, reason, evidence, date }`); a `move`/`alias` there also keeps the old URL
-alive via the 301 redirect in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json`
-is the offline fallback baseline. Before editing any existing demo in the critique/goal-setting/
-triage passes, read its implementation + git history + the manifest first, patch the smallest thing,
-and never regenerate a working demo from scratch.
+exceptional removal/rename/move/identity-change in `migrations.json` (`{ id, action, from, to,
+reason, evidence, date }`); a `move`/`alias` there also keeps the old URL alive via the 301 redirect
+in `routes/aliases.ts`, and the committed `.route-manifest.baseline.json` is the offline fallback
+baseline. Before editing any existing demo in the critique/goal-setting/ triage passes, read its
+implementation + git history + the manifest first, patch the smallest thing, and never regenerate a
+working demo from scratch.
 
 ## Mobile + desktop parity — every demo usable on both, or honestly unsupported with recorded evidence
 
@@ -128,9 +128,9 @@ APIs.
   overflow", "accessible popover dismissal", "stream progress without INP regressions"), retain the
   relevant recommendation ids + evidence, and apply them — or record a justified exception.
 - **Canonical source, no stale fork.** Invoke the canonical skill; if the repo needs a scripted
-  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` /
-  `retrieve "<id>"`) rather than copying guide text into the repo. Record the skill **source +
-  version / update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
+  call, use the published package (`npx -y modern-web-guidance@latest search "<query>"` / `retrieve
+  "<id>"`) rather than copying guide text into the repo. Record the skill **source + version /
+  update path** in the repo (so routines stay current) — do NOT vendor a stale copy.
 - **Process validation — missing guidance is an INCOMPLETE build/critique, not a pass.** Every
   frontend change must identify which guidance was consulted (ids/queries) and how it was applied or
   why excepted. Record this in the demo's critique artifact (`guidanceConsulted`) and enforce it: a
@@ -154,16 +154,16 @@ APIs.
 > `conformance/cross-project/` (`mobile-desktop-parity.json`, `modern-web-guidance.json`) — no
 > existing `v<N>/**/conformance.json` is edited, weakened, or deleted; only new suites are ADDED.
 > Per-demo support lives in git-tracked per-feature `v<N>/<feature-slug>/_support.json` sidecars
-> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and
-> `npm run responsive-check -- <id> --merge`, and merged into the route manifest. Validate with
-> `npm run responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
+> (defaulting existing demos to `untested`), managed via `npm run responsive-support` and `npm run
+> responsive-check -- <id> --merge`, and merged into the route manifest. Validate with `npm run
+> responsive-check` (mobile ≈360×740 DPR3 touch + desktop ≈1280×800; asserts no horizontal
 > overflow + console/network clean and screenshots both classes; a genuinely-unavailable class is
 > `blocked` with evidence, NEVER a fake pass) and `npm run overflow-scan` (cheap seed →
 > `needs-review`, never `ok`). Report coverage with `npm run responsive-support -- report`; the gate
 > (`npm run check-routes`) reports the mobile/desktop denominators and enforces the rules above
 > before every push. The modern-web-guidance skill source + version + update path is recorded in
-> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback
-> `npx -y modern-web-guidance@latest`; no vendored copy).
+> `MODERN_WEB_GUIDANCE.md` (canonical skill `modern-web-guidance`, scripted fallback `npx -y
+> modern-web-guidance@latest`; no vendored copy).
 
 ## Modes
 
@@ -242,9 +242,9 @@ For each pending or incomplete feature:
    direct engineering writing (`npm run check:writing`), and a `chromestatus.com/feature/<id>` link
    on every page.
 4. For HTTP/header/cache/redirect behavior, co-locate a feature handler in
-   `v<N>/<canonical-slug>/_server.ts` (using helpers from `lib/feature-servers/`) and run
-   `npm run gen:feature-servers` to regenerate `routes/_feature-servers.generated.ts` (verified by
-   `npm run check-feature-servers`); do not fake the contract in client-side text.
+   `v<N>/<canonical-slug>/_server.ts` (using helpers from `lib/feature-servers/`) and run `npm run
+   gen:feature-servers` to regenerate `routes/_feature-servers.generated.ts` (verified by `npm run
+   check-feature-servers`); do not fake the contract in client-side text.
 5. Use `chrome-devtools-mcp` on every new concept. Exercise every visible control, inspect the
    accessibility tree where needed, inspect console/network/telemetry, and verify the fallback path
    when the current browser lacks the feature. For every API demo, also invoke the exact advertised
@@ -285,8 +285,8 @@ page. A target milestone is complete only when:
 - desktop/mobile screenshots show correct geometry, anchoring, clipping, fallback rendering, and
   readable contrast;
 - after push/deploy, the live `/v<N>/` page links every implemented card locally and no longer
-  labels those cards `demo pending`. If deployment has not updated yet, report
-  `live verification: deployment pending` rather than claiming the live gap is closed.
+  labels those cards `demo pending`. If deployment has not updated yet, report `live verification:
+  deployment pending` rather than claiming the live gap is closed.
 
 If time or quota stops the batch, report `implemented/total` and list every remaining feature ID +
 canonical slug. Do not say “complete,” “clean,” or “all” when pending items remain.
@@ -316,16 +316,16 @@ published routes):
 3. **Per-concept `page.json` metadata (optional / additive):** Document `title`, `blurb`, `kind`
    (`starter` | `experiment` | `stress` | `composition` | `migration`), `question`, `result`,
    `testedIn`, `api`, `composesWith`, and `friction` (`summary`, `kind`, `repro`, `browser`,
-   `issueUrl`, `workaround`). It automatically powers the **"About this experiment"** box under
-   `<p class="lede">`, the site-wide **`/friction/`** browser-bug/API-limit ledger, and the
+   `issueUrl`, `workaround`). It automatically powers the **"About this experiment"** box under `<p
+   class="lede">`, the site-wide **`/friction/`** browser-bug/API-limit ledger, and the
    **`/experiments/`** cross-API explorer.
-4. **Live-source `<details class="show-code">` and out-of-flow Live Checks:** Prefer
-   `<details class="show-code">` hydrated by `/public/show-code.js` (wrapping key demo code in
-   `// --- demo ---` / `// --- /demo ---` markers) over hand-copied `<pre><code>` blocks that drift.
-   Follow the standard experiment section order: Banner + Lede + About box → **Live interactive demo
-   first** → `<details class="show-code">` → **How it works** → **Live checks**
-   (`<details class="live-checks">`, out-of-flow fixtures so the page holds still with zero CLS) →
-   **Findings** (empirical, dated, browser-versioned).
+4. **Live-source `<details class="show-code">` and out-of-flow Live Checks:** Prefer `<details
+   class="show-code">` hydrated by `/public/show-code.js` (wrapping key demo code in `// ---
+   demo ---` / `// --- /demo ---` markers) over hand-copied `<pre><code>` blocks that drift. Follow
+   the standard experiment section order: Banner + Lede + About box → **Live interactive demo
+   first** → `<details class="show-code">` → **How it works** → **Live checks** (`<details
+   class="live-checks">`, out-of-flow fixtures so the page holds still with zero CLS) → **Findings**
+   (empirical, dated, browser-versioned).
 5. **Direct engineering writing:** No AI-slop filler ("delve", "unlock the power", "seamless",
    "game-changer"). Verify prose with `npm run check:writing`.
 6. **Structural & integration hygiene:** Keep decorative and structural layers separate (never clip
@@ -542,18 +542,17 @@ npm run responsive-support -- report               # mobile/desktop coverage den
 git status --short
 ```
 
-For every demo you built or fixed, run the mobile+desktop matrix
-(`npm run responsive-check -- <id> --merge`), `Read` both screenshots, and record the result in its
-per-feature `v<N>/<feature-slug>/_support.json` sidecar (`ok`, or `unsupported`+evidence when a
-class is genuinely unavailable — `blocked` with evidence is NEVER a fake pass, and you must not
-auto-download an absent large model to force a pass). A cheap
-`npm run overflow-scan -- --sample <n>` seeds `needs-review` flags across the backlog (never `ok`).
-Consult `modern-web-guidance` FIRST for any HTML/CSS/JS work and record it in the critique's
-`guidanceConsulted`. `npm run check-routes` is the route + parity regression gate — run it before
-every push. It must PASS (exit 0); a failure means a published demo route/slug/identity was
-destructively changed. Fix the change to be additive, or record an intentional removal/rename/move
-in `migrations.json`. When new demos land, refresh the baseline snapshot with
-`npm run route-manifest -- --write`.
+For every demo you built or fixed, run the mobile+desktop matrix (`npm run responsive-check -- <id>
+--merge`), `Read` both screenshots, and record the result in its per-feature
+`v<N>/<feature-slug>/_support.json` sidecar (`ok`, or `unsupported`+evidence when a class is
+genuinely unavailable — `blocked` with evidence is NEVER a fake pass, and you must not auto-download
+an absent large model to force a pass). A cheap `npm run overflow-scan -- --sample <n>` seeds
+`needs-review` flags across the backlog (never `ok`). Consult `modern-web-guidance` FIRST for any
+HTML/CSS/JS work and record it in the critique's `guidanceConsulted`. `npm run check-routes` is the
+route + parity regression gate — run it before every push. It must PASS (exit 0); a failure means a
+published demo route/slug/identity was destructively changed. Fix the change to be additive, or
+record an intentional removal/rename/move in `migrations.json`. When new demos land, refresh the
+baseline snapshot with `npm run route-manifest -- --write`.
 
 If `npm run fmt` changed generated JSON, commit and push only those relevant formatting changes.
 Report:
@@ -564,5 +563,5 @@ Report:
 - pushed refs and routes to inspect (`/v<N>/`, `/critiques`, `/conformance`);
 - every pending feature or blocked milestone.
 
-The final check is visual and literal: open each target `/v<N>/` page and confirm there are no
-`demo pending` cards left in the requested scope.
+The final check is visual and literal: open each target `/v<N>/` page and confirm there are no `demo
+pending` cards left in the requested scope.

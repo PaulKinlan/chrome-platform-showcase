@@ -155,10 +155,10 @@ delete existing ones):
 - **Mobile + desktop parity** and **mandatory modern-web-guidance** — the canonical policies are
   embedded verbatim in `CLAUDE.md` / `AGENTS.md` / the SKILL / the routine prompt.
 - **Rubric (`lib/critique.ts`):** the critique rubric gains an optional `mobile_desktop_parity`
-  verdict, and `CritiqueReport` gains an optional `guidanceConsulted[]`
-  (`{ id|query, recommendation, appliedOrException, evidence }`). Legacy critiques omit both (fine);
-  a critique written for a frontend change MUST populate `guidanceConsulted` — an empty array is
-  INCOMPLETE and the route gate fails a touched demo whose critique records one.
+  verdict, and `CritiqueReport` gains an optional `guidanceConsulted[]` (`{ id|query,
+  recommendation, appliedOrException, evidence }`). Legacy critiques omit both (fine); a critique
+  written for a frontend change MUST populate `guidanceConsulted` — an empty array is INCOMPLETE and
+  the route gate fails a touched demo whose critique records one.
 - **New immutable cross-project suites:** `conformance/cross-project/mobile-desktop-parity.json` and
   `conformance/cross-project/modern-web-guidance.json` (schema `lib/cross-conformance.ts`, kinds
   `device-class` / `responsive` / `build-process`, evaluated by the harness/gate — NOT the in-page
@@ -217,9 +217,9 @@ browser pass is blocked rather than downgraded to a different browser tool. Cove
 > focus, and accessibility tree/ARIA/live-region evidence where relevant. Partial/fail are useful,
 > don't inflate. Write the `CritiqueReport` JSON to `v<N>/<feature>/<concept>/_questions.json`. Use
 > the exact shape of `v149/css-gap-decorations/rule-builder/_questions.json`. Commit and push **each
-> file on its own** with a single bash call:
-> `git add <file> && git commit -m "critique: v<N>/<feature>/<concept>" && git push` (see the race
-> note below). Keep `reviewer` set to your subagent id.
+> file on its own** with a single bash call: `git add <file> && git commit -m "critique:
+> v<N>/<feature>/<concept>" && git push` (see the race note below). Keep `reviewer` set to your
+> subagent id.
 
 ### Per-subagent prompt skeleton (conformance pass)
 
@@ -237,8 +237,8 @@ browser pass is blocked rather than downgraded to a different browser tool. Cove
 Sibling agents share one working tree. `git pull --rebase --autostash` sweeps another agent's
 untracked file into an unrelated commit, and concurrent stashes corrupt each other. **Mitigation:
 one bash call per file** — `git add <file> && git commit -m … && git push` — so the window between
-add and commit is minimal, and never `git add -A`. If a push races, the agent should
-`git pull --rebase` and retry the push only (its file is already committed).
+add and commit is minimal, and never `git add -A`. If a push races, the agent should `git pull
+--rebase` and retry the push only (its file is already committed).
 
 ### Verify after every pass
 
@@ -310,9 +310,9 @@ conformance coverage**: v140 (2!), v130, v131, v147, v150.
   milestones) and watch the quota, or accept that a sweep takes multiple sessions. Because the
   passes are idempotent (skip-if-file-exists), re-launching after a reset just fills the gaps.
 - **fmt exclude doesn't catch the JSON.** `dprint.json`'s `excludes` has `v[0-9]*/**/*.json` but it
-  does not reliably match `_questions.json` / `conformance.json`, so freshly-written files trip
-  `npm run fmt-check`. Don't fight it — just run plain `npm run fmt` after a pass to normalise them,
-  then commit. (If you want a real fix: investigate why the glob misses these names, or add explicit
+  does not reliably match `_questions.json` / `conformance.json`, so freshly-written files trip `npm
+  run fmt-check`. Don't fight it — just run plain `npm run fmt` after a pass to normalise them, then
+  commit. (If you want a real fix: investigate why the glob misses these names, or add explicit
   `**/_questions.json` + `**/conformance.json` patterns and confirm `--check` goes green.)
 - **Stream watchdog stalls.** Long-running subagents occasionally stall with "no progress for 600s".
   Relaunch with the same skip-if-exists prompt; it resumes from where it stopped.

@@ -310,9 +310,8 @@ try {
       future: byVerdict.na ?? 0,
       byVerdict,
       realFailures: realIssues.filter((r) => (r.rechecked?.verdict ?? r.verdict) === "fail").length,
-      realBlocked: realIssues.filter((r) =>
-        (r.rechecked?.verdict ?? r.verdict) === "blocked"
-      ).length,
+      realBlocked:
+        realIssues.filter((r) => (r.rechecked?.verdict ?? r.verdict) === "blocked").length,
       instrumentFalsePositives: falsePositives.length,
     },
     passRateExecuted: pass1.pct,

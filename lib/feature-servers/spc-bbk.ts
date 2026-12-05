@@ -153,9 +153,10 @@ export async function handleSpcBbkRequest(
       !passkeyPublicJwk?.x || !passkeyPublicJwk?.y || !browserBoundPublicJwk?.x ||
       !browserBoundPublicJwk?.y
     ) {
-      return jsonResponse({
-        error: "passkeyPublicJwk and browserBoundPublicJwk must be P-256 public JWKs.",
-      }, { status: 400 });
+      return jsonResponse(
+        { error: "passkeyPublicJwk and browserBoundPublicJwk must be P-256 public JWKs." },
+        { status: 400 },
+      );
     }
 
     try {
@@ -183,10 +184,13 @@ export async function handleSpcBbkRequest(
       "set-cookie",
       `${SPC_BBK_COOKIE}=${enrollment.id}; ${spcBbkCookieAttributes(req, 60 * 60 * 6)}`,
     );
-    return jsonResponse({
-      message: "Enrollment stored. Server can now verify dual-signature payment assertions.",
-      ...spcBbkEnrollmentState(enrollment),
-    }, { headers });
+    return jsonResponse(
+      {
+        message: "Enrollment stored. Server can now verify dual-signature payment assertions.",
+        ...spcBbkEnrollmentState(enrollment),
+      },
+      { headers },
+    );
   }
 
   if (route === "/state") {
@@ -205,9 +209,10 @@ export async function handleSpcBbkRequest(
     const body = parsedBody.value;
     const enrollment = getSpcBbkEnrollment(req, body);
     if (!enrollment) {
-      return jsonResponse({ error: "Enroll keys before requesting a payment challenge." }, {
-        status: 404,
-      });
+      return jsonResponse(
+        { error: "Enroll keys before requesting a payment challenge." },
+        { status: 404 },
+      );
     }
     const payment = {
       type: "payment.get",
@@ -244,9 +249,10 @@ export async function handleSpcBbkRequest(
     const passkeySignature = String(body.passkeySignature ?? "");
     const browserBoundSignature = String(body.browserBoundSignature ?? "");
     if (!payload || !passkeySignature || !browserBoundSignature) {
-      return jsonResponse({
-        error: "payload, passkeySignature, and browserBoundSignature are required.",
-      }, { status: 400 });
+      return jsonResponse(
+        { error: "payload, passkeySignature, and browserBoundSignature are required." },
+        { status: 400 },
+      );
     }
 
     let passkeyVerified = false;
@@ -276,14 +282,17 @@ export async function handleSpcBbkRequest(
         : `passkey=${passkeyVerified}, browserBound=${browserBoundVerified}`,
     );
     if (accepted && payload === enrollment.pendingPayload) enrollment.pendingPayload = null;
-    return jsonResponse({
-      accepted,
-      passkeyVerified,
-      browserBoundVerified,
-      error,
-      expectedBrowserBoundThumbprint: spcBbkJwkThumbprint(enrollment.browserBoundPublicJwk),
-      ...spcBbkEnrollmentState(enrollment),
-    }, { status: accepted ? 200 : 403 });
+    return jsonResponse(
+      {
+        accepted,
+        passkeyVerified,
+        browserBoundVerified,
+        error,
+        expectedBrowserBoundThumbprint: spcBbkJwkThumbprint(enrollment.browserBoundPublicJwk),
+        ...spcBbkEnrollmentState(enrollment),
+      },
+      { status: accepted ? 200 : 403 },
+    );
   }
 
   if (route === "/rotate" && req.method === "POST") {
@@ -299,9 +308,10 @@ export async function handleSpcBbkRequest(
       !newBrowserBoundPublicJwk?.x || !newBrowserBoundPublicJwk?.y || !payload ||
       !oldBrowserBoundSignature
     ) {
-      return jsonResponse({
-        error: "newBrowserBoundPublicJwk, payload, and oldBrowserBoundSignature are required.",
-      }, { status: 400 });
+      return jsonResponse(
+        { error: "newBrowserBoundPublicJwk, payload, and oldBrowserBoundSignature are required." },
+        { status: 400 },
+      );
     }
 
     let oldKeyVerified = false;
@@ -317,9 +327,10 @@ export async function handleSpcBbkRequest(
     }
     if (!oldKeyVerified) {
       spcBbkEvent(enrollment, "rotation-rejected", "Old browser-bound key proof failed.");
-      return jsonResponse({ error: "Old browser-bound key proof did not verify." }, {
-        status: 403,
-      });
+      return jsonResponse(
+        { error: "Old browser-bound key proof did not verify." },
+        { status: 403 },
+      );
     }
 
     enrollment.browserBoundPublicJwk = p256PublicJwkForStorage(newBrowserBoundPublicJwk);
@@ -336,9 +347,10 @@ export async function handleSpcBbkRequest(
     if (enrollment) spcBbkEnrollments.delete(enrollment.id);
     const headers = new Headers();
     headers.set("set-cookie", `${SPC_BBK_COOKIE}=; ${spcBbkCookieAttributes(req, 0)}`);
-    return jsonResponse({ message: "SPC browser-bound key enrollment reset.", enrolled: false }, {
-      headers,
-    });
+    return jsonResponse(
+      { message: "SPC browser-bound key enrollment reset.", enrolled: false },
+      { headers },
+    );
   }
 
   return null;

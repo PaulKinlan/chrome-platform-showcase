@@ -16,12 +16,12 @@ export function renderConformancePage(s: ConformanceSuite): string {
     }"${a.expect ? ` data-expect="${escapeHTML(a.expect)}"` : ""}>
       <td><code>${escapeHTML(a.id)}</code></td>
       <td>${escapeHTML(a.description)}${
-      a.specSection
-        ? ` <a class="spec-link" href="${
-          escapeHTML(a.specSection)
-        }" target="_blank" rel="noopener">spec ↗</a>`
-        : ""
-    }</td>
+        a.specSection
+          ? ` <a class="spec-link" href="${
+            escapeHTML(a.specSection)
+          }" target="_blank" rel="noopener">spec ↗</a>`
+          : ""
+      }</td>
       <td><span class="kind">${escapeHTML(a.kind)}</span></td>
       <td class="verdict-cell"><span class="verdict verdict-na" data-verdict>…</span></td>
       <td class="detail-cell" data-detail></td>
@@ -65,20 +65,20 @@ ${renderSiteHeader("conformance")}
     <p class="eyebrow">conformance · ${escapeHTML(s.release)}</p>
     <h1>${escapeHTML(label)} — conformance probe</h1>
     <p class="lede">${s.assertions.length} assertion${
-    s.assertions.length === 1 ? "" : "s"
-  } drawn from the spec. Each is a single contract the spec text makes. Pass/fail reflects what this browser executed; blocked means the contract was not run because it needs user mediation, hardware, or another unavailable precondition. Open the page in Chrome stable / canary / Firefox / Safari to compare.</p>
+      s.assertions.length === 1 ? "" : "s"
+    } drawn from the spec. Each is a single contract the spec text makes. Pass/fail reflects what this browser executed; blocked means the contract was not run because it needs user mediation, hardware, or another unavailable precondition. Open the page in Chrome stable / canary / Firefox / Safari to compare.</p>
     <div class="meta">
       <span>browser: <strong id="ua">…</strong></span>
       ${
-    s.specUrl
-      ? `<span>spec: <a href="${escapeHTML(s.specUrl)}" target="_blank" rel="noopener">${
-        escapeHTML(s.specUrl)
-      }</a></span>`
-      : ""
-  }
+        s.specUrl
+          ? `<span>spec: <a href="${escapeHTML(s.specUrl)}" target="_blank" rel="noopener">${
+            escapeHTML(s.specUrl)
+          }</a></span>`
+          : ""
+      }
       <span>chromestatus: <a href="${
-    escapeHTML(`https://chromestatus.com/feature/${s.chromestatusId}`)
-  }" target="_blank" rel="noopener">#${escapeHTML(String(s.chromestatusId))}</a></span>
+        escapeHTML(`https://chromestatus.com/feature/${s.chromestatusId}`)
+      }" target="_blank" rel="noopener">#${escapeHTML(String(s.chromestatusId))}</a></span>
       <span>generated ${escapeHTML(s.generatedAt)} by ${escapeHTML(s.author)}</span>
     </div>
   </header>

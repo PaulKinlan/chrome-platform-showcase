@@ -76,8 +76,8 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
             label: `token ${position}`,
             html: `
               <template for="ai-tokens"><span class="token">${
-              escapeHTML(token)
-            }</span><?marker name="ai-tokens"></template>
+                escapeHTML(token)
+              }</span><?marker name="ai-tokens"></template>
               <template for="server-log"><li>Token ${position} patch arrived after ${delay}ms.</li><?marker name="server-log"></template>`,
           };
         }),
@@ -102,19 +102,17 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
         body: `
           <section class="pipeline-grid">
             ${
-          stages.map(([id, title]) =>
-            `<article class="panel">
+              stages.map(([id, title]) => `<article class="panel">
               <h2>${escapeHTML(title)}</h2>
               <?start name="${id}">${loading(`${title} pending...`)}<?end>
-            </article>`
-          ).join("")
-        }
+            </article>`).join("")
+            }
           </section>
           <section class="panel">
             <h2>Patch order</h2>
             <ol class="event-log"><?start name="server-log">${
-          loading("Pipeline not flushed yet.")
-        }<?end></ol>
+              loading("Pipeline not flushed yet.")
+            }<?end></ol>
           </section>`,
         chunks: stages.map(([id, title, detail], index) => {
           const delay = id === bottleneck ? baseDelay + 900 : 220 + index * 180;
@@ -130,8 +128,8 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
                 </div>
               </template>
               <template for="server-log"><li>${
-              escapeHTML(title)
-            } template sent at ${delay}ms.</li><?marker name="server-log"></template>`,
+                escapeHTML(title)
+              } template sent at ${delay}ms.</li><?marker name="server-log"></template>`,
           };
         }),
       };
@@ -151,19 +149,17 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
         body: `
           <section class="dashboard-grid">
             ${
-          targets.map(([id, title]) =>
-            `<article class="panel">
+              targets.map(([id, title]) => `<article class="panel">
               <h2>${escapeHTML(title)}</h2>
               <?start name="${id}">${loading(`${title} placeholder`)}<?end>
-            </article>`
-          ).join("")
-        }
+            </article>`).join("")
+            }
           </section>
           <section class="panel">
             <h2>Patch order</h2>
             <ol class="event-log"><?start name="server-log">${
-          loading("Waiting for chunks...")
-        }<?end></ol>
+              loading("Waiting for chunks...")
+            }<?end></ol>
           </section>`,
         chunks: targets.map(([id, title, detail], index) => {
           const delay = id === slowTarget ? baseDelay + 1000 : 240 + index * 170;
@@ -178,8 +174,8 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
                 </div>
               </template>
               <template for="server-log"><li>${
-              escapeHTML(title)
-            } patch flushed at ${delay}ms.</li><?marker name="server-log"></template>`,
+                escapeHTML(title)
+              } patch flushed at ${delay}ms.</li><?marker name="server-log"></template>`,
           };
         }),
       };
@@ -203,19 +199,19 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
             <h2>Rows patched by the parser</h2>
             <ol class="timing-list">
               ${
-          chunks.map(([id, label]) =>
-            `<li><strong>${escapeHTML(label)}</strong><?start name="${id}">${
-              loading("pending")
-            }<?end></li>`
-          ).join("")
-        }
+                chunks.map(([id, label]) =>
+                  `<li><strong>${escapeHTML(label)}</strong><?start name="${id}">${
+                    loading("pending")
+                  }<?end></li>`
+                ).join("")
+              }
             </ol>
           </section>
           <section class="panel">
             <h2>Patch order</h2>
             <ol class="event-log"><?start name="server-log">${
-          loading("No rows patched yet.")
-        }<?end></ol>
+              loading("No rows patched yet.")
+            }<?end></ol>
           </section>`,
         chunks: chunks.map(([id, label, delay]) => ({
           delay,
@@ -223,8 +219,8 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
           html: `
             <template for="${id}"><span class="pill">template arrived at ${delay}ms</span></template>
             <template for="server-log"><li>${
-            escapeHTML(label)
-          } template flushed at ${delay}ms.</li><?marker name="server-log"></template>`,
+              escapeHTML(label)
+            } template flushed at ${delay}ms.</li><?marker name="server-log"></template>`,
         })),
       };
     }
@@ -248,8 +244,8 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
           <section class="panel">
             <h2>Patch order</h2>
             <ol class="event-log"><?start name="server-log">${
-          loading("Waiting for the response body...")
-        }<?end></ol>
+              loading("Waiting for the response body...")
+            }<?end></ol>
           </section>`,
         chunks: [
           {
@@ -302,14 +298,14 @@ function renderOutOfOrderStreamingLiveRoute(req: Request, sub: string): Response
         <section class="panel">
           <h2>Search results</h2>
           <ol class="result-list"><?start name="results">${
-        loading("Results stream waiting...")
-      }<?end></ol>
+            loading("Results stream waiting...")
+          }<?end></ol>
         </section>
         <section class="panel">
           <h2>Patch order</h2>
           <ol class="event-log"><?start name="server-log">${
-        loading("No template chunks sent yet.")
-      }<?end></ol>
+            loading("No template chunks sent yet.")
+          }<?end></ol>
         </section>`,
       chunks: order.map(([id]) => {
         if (id === "hero") {

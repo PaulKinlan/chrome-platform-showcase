@@ -21,8 +21,8 @@ browser-tested tree.
 
 ## Spec and guidance
 
-[CSS Borders 4](https://drafts.csswg.org/css-borders-4/#typedef-corner-shape-value) defines
-`round | scoop | bevel | notch | square | squircle | superellipse()`. `square` is equivalent to
+[CSS Borders 4](https://drafts.csswg.org/css-borders-4/#typedef-corner-shape-value) defines `round |
+scoop | bevel | notch | square | squircle | superellipse()`. `square` is equivalent to
 `superellipse(infinity)`; `squircle` is equivalent to `superellipse(2)`. The grammar was fetched
 directly; a preceding Claude search attempt failed with exit 1.
 

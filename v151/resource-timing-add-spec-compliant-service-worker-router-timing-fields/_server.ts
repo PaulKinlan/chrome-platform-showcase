@@ -44,10 +44,13 @@ async function renderV151DelayedEcho(req: Request): Promise<Response> {
   );
   const label = url.searchParams.get("label") ?? "resource";
   if (!SERVER_TIMING_LABEL_RE.test(label)) {
-    return jsonResponse({
-      error:
-        "label must be 1-64 characters from A-Z a-z 0-9 space . _ : - so it can be carried in a Server-Timing desc quoted-string.",
-    }, { status: 400 });
+    return jsonResponse(
+      {
+        error:
+          "label must be 1-64 characters from A-Z a-z 0-9 space . _ : - so it can be carried in a Server-Timing desc quoted-string.",
+      },
+      { status: 400 },
+    );
   }
   await new Promise((resolve) => setTimeout(resolve, delay));
   return jsonResponse({

@@ -115,10 +115,10 @@ export async function handleFeatureRequest(
   const registrationRecord = registration as Record<string, unknown>;
   const validationErrors = validateAttributionTriggerRegistration(registrationRecord);
   if (validationErrors.length > 0) {
-    return jsonResponse({
-      error: "Invalid Attribution-Reporting-Register-Trigger registration.",
-      validationErrors,
-    }, { status: 400 });
+    return jsonResponse(
+      { error: "Invalid Attribution-Reporting-Register-Trigger registration.", validationErrors },
+      { status: 400 },
+    );
   }
 
   const conversionCount = Math.max(1, Math.min(500, Number(body.conversionCount ?? 1) || 1));
@@ -135,17 +135,20 @@ export async function handleFeatureRequest(
     "Attribution-Reporting-Eligible": "trigger",
   });
 
-  return jsonResponse({
-    registered: true,
-    headerName: "Attribution-Reporting-Register-Trigger",
-    headerValue,
-    eligibleHeader: "Attribution-Reporting-Eligible: trigger",
-    triggerContextIdPresent: hasTriggerContext,
-    conversionCount,
-    acceptedReports,
-    droppedReports,
-    legacyLimit,
-    responsePreview:
-      `HTTP/1.1 204 No Content\nAttribution-Reporting-Eligible: trigger\nAttribution-Reporting-Register-Trigger: ${headerValue}`,
-  }, { status: 200, headers });
+  return jsonResponse(
+    {
+      registered: true,
+      headerName: "Attribution-Reporting-Register-Trigger",
+      headerValue,
+      eligibleHeader: "Attribution-Reporting-Eligible: trigger",
+      triggerContextIdPresent: hasTriggerContext,
+      conversionCount,
+      acceptedReports,
+      droppedReports,
+      legacyLimit,
+      responsePreview:
+        `HTTP/1.1 204 No Content\nAttribution-Reporting-Eligible: trigger\nAttribution-Reporting-Register-Trigger: ${headerValue}`,
+    },
+    { status: 200, headers },
+  );
 }

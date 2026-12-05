@@ -83,8 +83,8 @@ function renderExperimentItem(item: ExperimentRecord): string {
     ? `<div class="tag-section">
         <span class="tag-label">APIs</span>
         <div class="tag-list">${
-      apis.map((name) => `<code class="api-pill">${escapeHTML(name)}</code>`).join("")
-    }</div>
+          apis.map((name) => `<code class="api-pill">${escapeHTML(name)}</code>`).join("")
+        }</div>
       </div>`
     : "";
 
@@ -92,12 +92,12 @@ function renderExperimentItem(item: ExperimentRecord): string {
     ? `<div class="tag-section">
         <span class="tag-label">Composes with</span>
         <div class="tag-list">${
-      composes.map((tag) =>
-        `<button type="button" class="compose-tag" data-compose-tag="${
-          escapeHTML(tag.toLowerCase())
-        }">${escapeHTML(tag)}</button>`
-      ).join("")
-    }</div>
+          composes.map((tag) =>
+            `<button type="button" class="compose-tag" data-compose-tag="${
+              escapeHTML(tag.toLowerCase())
+            }">${escapeHTML(tag)}</button>`
+          ).join("")
+        }</div>
       </div>`
     : "";
 
@@ -117,8 +117,8 @@ function renderExperimentItem(item: ExperimentRecord): string {
       </div>
       <h2><a href="${escapeHTML(item.route)}">${escapeHTML(meta.title)}</a></h2>
       <p class="source-path">${escapeHTML(item.release)}/${escapeHTML(item.featureSlug)}/${
-    escapeHTML(item.conceptSlug)
-  }</p>
+        escapeHTML(item.conceptSlug)
+      }</p>
       <p class="card-blurb">${escapeHTML(meta.blurb)}</p>
       ${qrBlock}
       ${apiBlock}
@@ -568,8 +568,8 @@ ${renderSiteHeader("experiments")}
       <legend>Filter by kind</legend>
       <div class="chip-row">
         <button type="button" class="filter-chip" data-kind="" aria-pressed="true">All <span class="chip-count">(${
-    escapeHTML(String(records.length))
-  })</span></button>
+          escapeHTML(String(records.length))
+        })</span></button>
         ${kindChips}
       </div>
     </fieldset>

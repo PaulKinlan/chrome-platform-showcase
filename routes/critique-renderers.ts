@@ -207,10 +207,10 @@ export async function renderCritiquesIndex(opts: CritiquesIndexOptions = {}): Pr
         return `<nav class="pagination" aria-label="Critiques pagination">
     <span class="pagination-status">Showing all ${totalItems} pages</span>
     ${
-          totalItems > limit
-            ? `<a class="page-btn" href="${escapeHTML(paginateHref)}">Paginate (${limit}/page)</a>`
-            : ""
-        }
+      totalItems > limit
+        ? `<a class="page-btn" href="${escapeHTML(paginateHref)}">Paginate (${limit}/page)</a>`
+        : ""
+    }
   </nav>`;
       }
 
@@ -261,12 +261,12 @@ export async function renderCritiquesIndex(opts: CritiquesIndexOptions = {}): Pr
       <td class="num">${(s.ratio * 100).toFixed(0)}%</td>
       <td class="num">${c.openQuestions.length}</td>
       <td>${
-      c.openQuestions.map((q) =>
-        `<span class="qchip qchip-${escapeHTML(String(q.severity ?? "minor"))}">${
-          escapeHTML(q.title)
-        }</span>`
-      ).join("")
-    }</td>
+        c.openQuestions.map((q) =>
+          `<span class="qchip qchip-${escapeHTML(String(q.severity ?? "minor"))}">${
+            escapeHTML(q.title)
+          }</span>`
+        ).join("")
+      }</td>
     </tr>`;
   }).join("");
 
@@ -361,25 +361,23 @@ export function renderCritiqueDetail(c: CritiqueReport): string {
   ).join("");
   const questions = c.openQuestions.length
     ? `<ol class="open-questions">${
-      c.openQuestions.map((q) =>
-        `<li>
+      c.openQuestions.map((q) => `<li>
       <h3>${escapeHTML(q.title)}${
-          q.severity
-            ? ` <span class="qchip qchip-${escapeHTML(String(q.severity))}">${
-              escapeHTML(String(q.severity))
-            }</span>`
-            : ""
-        }</h3>
+        q.severity
+          ? ` <span class="qchip qchip-${escapeHTML(String(q.severity))}">${
+            escapeHTML(String(q.severity))
+          }</span>`
+          : ""
+      }</h3>
       <p>${escapeHTML(q.detail)}</p>
       ${
-          q.suggestedSlug
-            ? `<p class="updated-line">suggested concept slug: <code>${
-              escapeHTML(q.suggestedSlug)
-            }</code></p>`
-            : ""
-        }
-    </li>`
-      ).join("")
+        q.suggestedSlug
+          ? `<p class="updated-line">suggested concept slug: <code>${
+            escapeHTML(q.suggestedSlug)
+          }</code></p>`
+          : ""
+      }
+    </li>`).join("")
     }</ol>`
     : `<p class="updated-line">No open questions. The reviewer signed off.</p>`;
 
@@ -436,8 +434,8 @@ ${renderSiteHeader("critiques")}
     <h1>${escapeHTML(label)}</h1>
     ${c.summary ? `<p class="lede">${escapeHTML(c.summary)}</p>` : ""}
     <p class="updated-line">reviewed ${escapeHTML(c.reviewedAt)} by ${
-    escapeHTML(c.reviewer)
-  } · rubric ${(s.ratio * 100).toFixed(0)}%</p>
+      escapeHTML(c.reviewer)
+    } · rubric ${(s.ratio * 100).toFixed(0)}%</p>
   </header>
 
   <section>

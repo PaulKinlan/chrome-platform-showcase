@@ -154,8 +154,8 @@ async function injectGendnReference(
   const block = `<section class="gendn-reference" aria-labelledby="gendn-reference-title">
     <h2 id="gendn-reference-title">implementation reference</h2>
     <p>Need the exact API surface, compatibility boundaries, errors, lifecycle, and source links? <a href="${
-    escapeHTML(referenceUrl)
-  }" target="_blank" rel="noopener">Read the matching gendn reference ↗</a></p>
+      escapeHTML(referenceUrl)
+    }" target="_blank" rel="noopener">Read the matching gendn reference ↗</a></p>
   </section>`;
   return /<footer\s+class=["']byline["']/i.test(html)
     ? html.replace(/<footer\s+class=["']byline["']/i, `${block}\n  <footer class="byline"`)

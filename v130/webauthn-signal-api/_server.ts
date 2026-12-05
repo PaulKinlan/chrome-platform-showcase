@@ -103,27 +103,30 @@ export async function handleFeatureRequest(req: Request, sub: string): Promise<R
   if (route === "/register-options") {
     session.challenge = randomBase64Url(32);
     const rpId = webAuthnRpId(req);
-    return jsonResponse({
-      publicKey: {
-        challenge: session.challenge,
-        rp: { name: "Chrome Platform Showcase", id: rpId },
-        user: {
-          id: session.userId,
-          name: session.name,
-          displayName: session.displayName,
+    return jsonResponse(
+      {
+        publicKey: {
+          challenge: session.challenge,
+          rp: { name: "Chrome Platform Showcase", id: rpId },
+          user: {
+            id: session.userId,
+            name: session.name,
+            displayName: session.displayName,
+          },
+          pubKeyCredParams: [
+            { type: "public-key", alg: -7 },
+            { type: "public-key", alg: -257 },
+          ],
+          authenticatorSelection: {
+            residentKey: "preferred",
+            userVerification: "preferred",
+          },
+          attestation: "none",
+          timeout: 60000,
         },
-        pubKeyCredParams: [
-          { type: "public-key", alg: -7 },
-          { type: "public-key", alg: -257 },
-        ],
-        authenticatorSelection: {
-          residentKey: "preferred",
-          userVerification: "preferred",
-        },
-        attestation: "none",
-        timeout: 60000,
       },
-    }, { headers });
+      { headers },
+    );
   }
 
   if (route === "/register" && req.method === "POST") {
@@ -141,35 +144,35 @@ export async function handleFeatureRequest(req: Request, sub: string): Promise<R
         new TextDecoder().decode(base64UrlDecode(body.response?.clientDataJSON ?? "")),
       );
     } catch {
-      return jsonResponse({ error: "Invalid clientDataJSON in request." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Invalid clientDataJSON in request." },
+        { status: 400, headers },
+      );
     }
     const expectedOrigin = new URL(req.url).origin;
     if (clientData.type !== "webauthn.create") {
-      return jsonResponse({ error: "Expected webauthn.create client data." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Expected webauthn.create client data." },
+        { status: 400, headers },
+      );
     }
     if (!session.challenge || clientData.challenge !== session.challenge) {
-      return jsonResponse({ error: "Challenge did not match this server session." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Challenge did not match this server session." },
+        { status: 400, headers },
+      );
     }
     if (clientData.origin !== expectedOrigin) {
-      return jsonResponse({ error: `Origin mismatch: ${clientData.origin}` }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: `Origin mismatch: ${clientData.origin}` },
+        { status: 400, headers },
+      );
     }
     if (typeof body.id !== "string" || body.id.length === 0) {
-      return jsonResponse({ error: "Expected a non-empty credential ID." }, {
-        status: 400,
-        headers,
-      });
+      return jsonResponse(
+        { error: "Expected a non-empty credential ID." },
+        { status: 400, headers },
+      );
     }
     if (body.id.length > WEBAUTHN_SIGNAL_CREDENTIAL_ID_MAX_LENGTH) {
       return jsonResponse({

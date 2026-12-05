@@ -31,8 +31,8 @@ For each milestone:
    the rationale or summary.
 6. Write `v<N>/<feature>/<concept>/_questions.json` using
    `v149/css-gap-decorations/rule-builder/_questions.json` as the exact shape.
-7. Commit and push each generated `_questions.json` on its own:
-   `git add <file> && git commit -m "critique: v<N>/<feature>/<concept>" && git push`.
+7. Commit and push each generated `_questions.json` on its own: `git add <file> && git commit -m
+   "critique: v<N>/<feature>/<concept>" && git push`.
 
 Use subagents if available, one per milestone, with at most four running at once. If a push races,
 pull/rebase and retry the push for the already-created commit. After the pass, run `npm run fmt` and

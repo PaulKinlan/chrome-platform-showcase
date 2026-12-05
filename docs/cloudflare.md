@@ -1,8 +1,8 @@
 # Hosting on Cloudflare Workers
 
-The site runs on Cloudflare Workers with static assets. Locally, Node runs `server.ts`
-(`npm start`), which every test suite and the routines use. The Worker serves the same routes from
-the same code.
+The site runs on Cloudflare Workers with static assets. Locally, Node runs `server.ts` (`npm
+start`), which every test suite and the routines use. The Worker serves the same routes from the
+same code.
 
 ## How it fits together
 
@@ -43,8 +43,8 @@ request ──> worker/index.ts ──> routes/dispatch.ts ──> routes/*.ts  
 ## One-time setup
 
 1. **D1 database.** Done: `chrome-platform-showcase` (id in `wrangler.jsonc`) exists with
-   `0001_kv.sql` applied. Later migrations:
-   `npx wrangler@4.167.0 d1 migrations apply chrome-platform-showcase --remote`.
+   `0001_kv.sql` applied. Later migrations: `npx wrangler@4.167.0 d1 migrations apply
+   chrome-platform-showcase --remote`.
 
 2. **Workers Builds.** Done: the `chrome-platform-showcase` Worker is connected to this repo with
    two triggers. "Deploy on push to main" runs `npx wrangler@4.167.0 deploy`. "Branch previews" runs

@@ -80,23 +80,26 @@ function renderUaChMigrationEcho(req: Request): Response {
   );
   const missingOptedInHints = optInHints.filter((name) => !req.headers.has(name));
 
-  return jsonResponse({
-    endpoint: url.pathname,
-    status: 200,
-    method: req.method,
-    receivedAt: new Date().toISOString(),
-    requestHeaders,
-    responseHeaders: {
-      "accept-ch": responseHeaders["accept-ch"] ?? "<omitted>",
-      "vary": responseHeaders["vary"],
-      "cache-control": responseHeaders["cache-control"],
+  return jsonResponse(
+    {
+      endpoint: url.pathname,
+      status: 200,
+      method: req.method,
+      receivedAt: new Date().toISOString(),
+      requestHeaders,
+      responseHeaders: {
+        "accept-ch": responseHeaders["accept-ch"] ?? "<omitted>",
+        "vary": responseHeaders["vary"],
+        "cache-control": responseHeaders["cache-control"],
+      },
+      optInHints,
+      missingOptedInHints,
+      note: optInHints.length === 0
+        ? "This response deliberately omits Accept-CH because the selected migration path does not need high-entropy UA-CH headers."
+        : missingOptedInHints.length
+        ? "High-entropy UA-CH headers were not present on this request. That is expected on first requests, unsupported browsers, or clients that decline these hints."
+        : "The browser sent every high-entropy UA-CH header this route opted in to receive.",
     },
-    optInHints,
-    missingOptedInHints,
-    note: optInHints.length === 0
-      ? "This response deliberately omits Accept-CH because the selected migration path does not need high-entropy UA-CH headers."
-      : missingOptedInHints.length
-      ? "High-entropy UA-CH headers were not present on this request. That is expected on first requests, unsupported browsers, or clients that decline these hints."
-      : "The browser sent every high-entropy UA-CH header this route opted in to receive.",
-  }, { headers: responseHeaders });
+    { headers: responseHeaders },
+  );
 }

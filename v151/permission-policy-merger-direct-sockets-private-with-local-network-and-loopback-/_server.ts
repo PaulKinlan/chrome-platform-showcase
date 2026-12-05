@@ -34,10 +34,13 @@ function renderV151PolicyEcho(req: Request): Response {
   const loopback = url.searchParams.get("loopback") ?? "self";
   const allow = url.searchParams.get("allow") ?? "none";
   if (!PERMISSIONS_POLICY_SOURCE_RE.test(local) || !PERMISSIONS_POLICY_SOURCE_RE.test(loopback)) {
-    return jsonResponse({
-      error:
-        "local and loopback must each be self, * or empty (none) — the allowlist sources this fixture demonstrates.",
-    }, { status: 400 });
+    return jsonResponse(
+      {
+        error:
+          "local and loopback must each be self, * or empty (none) — the allowlist sources this fixture demonstrates.",
+      },
+      { status: 400 },
+    );
   }
   const policy = `local-network=(${local}), loopback-network=(${loopback})`;
   return jsonResponse({

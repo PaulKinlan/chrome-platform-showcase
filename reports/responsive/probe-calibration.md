@@ -93,6 +93,6 @@ fixes its page.
 
 ## Scope note
 
-This is a report, not a CI test: the proof needs a real Chrome and a served page, which
-`npm run check` deliberately does not require. If a headless-browser test gate is wanted later, this
-file names the two pages and the exact expected verdicts to assert.
+This is a report, not a CI test: the proof needs a real Chrome and a served page, which `npm run
+check` deliberately does not require. If a headless-browser test gate is wanted later, this file
+names the two pages and the exact expected verdicts to assert.

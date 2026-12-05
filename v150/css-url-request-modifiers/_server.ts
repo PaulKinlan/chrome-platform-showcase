@@ -80,18 +80,21 @@ async function renderCssUrlModifierDemoRoute(
   }
 
   if (route === "/asset-meta") {
-    return jsonResponse({
-      cleanUrl: `/v150${CSS_URL_MODIFIER_DEMO_PREFIX}/resource.svg?variant=clean`,
-      tamperedUrl: `/v150${CSS_URL_MODIFIER_DEMO_PREFIX}/resource.svg?variant=tampered`,
-      cleanSha384: cleanHash,
-      tamperedSha384: tamperedHash,
-      corsModes: {
-        public: "Access-Control-Allow-Origin: *",
-        credentialed:
-          "Access-Control-Allow-Origin: <request Origin>, Access-Control-Allow-Credentials: true",
-        blocked: "No Access-Control-Allow-Origin response header",
+    return jsonResponse(
+      {
+        cleanUrl: `/v150${CSS_URL_MODIFIER_DEMO_PREFIX}/resource.svg?variant=clean`,
+        tamperedUrl: `/v150${CSS_URL_MODIFIER_DEMO_PREFIX}/resource.svg?variant=tampered`,
+        cleanSha384: cleanHash,
+        tamperedSha384: tamperedHash,
+        corsModes: {
+          public: "Access-Control-Allow-Origin: *",
+          credentialed:
+            "Access-Control-Allow-Origin: <request Origin>, Access-Control-Allow-Credentials: true",
+          blocked: "No Access-Control-Allow-Origin response header",
+        },
       },
-    }, { headers });
+      { headers },
+    );
   }
 
   headers.set("content-type", "image/svg+xml; charset=utf-8");

@@ -83,9 +83,10 @@ function renderCompressionDictionaryEchoRoute(req: Request, sub: string): Respon
   }
 
   if (route === "/target") {
-    return jsonResponse({ request: dictEchoRequestRecord(req) }, {
-      headers: { ...cors, "cache-control": "no-store" },
-    });
+    return jsonResponse(
+      { request: dictEchoRequestRecord(req) },
+      { headers: { ...cors, "cache-control": "no-store" } },
+    );
   }
 
   return null;

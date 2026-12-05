@@ -252,19 +252,19 @@ async function renderDeclarativePerformanceObserverRoute(
   <header class="lede-block"><p class="eyebrow">v151 · performance · navigation response</p><h1>This navigation carried the header</h1><p class="lede">The document you are reading arrived with the <code>Performance-Observer</code> and <code>Reporting-Endpoints</code> response headers below — the navigation-time activation the explainer describes, not a post-load subresource fetch.</p></header>
   <div class="note">In a browser that implements the proposal, loading this page has just activated browser-side recording for this session; the consolidated report will be delivered to the (token-scoped) report endpoint when the session ends. In today's browsers nothing is recorded — that absence is the honest current state.</div>
   <section><h2>headers on this navigation response</h2><pre tabindex="0"><code>Performance-Observer: ${
-        esc(headerValue)
-      }
+    esc(headerValue)
+  }
 Reporting-Endpoints: ${esc(reportingEndpoints)}</code></pre></section>
   <section><h2>check for a delivered report</h2><p>${
-        token && DPO_TOKEN.test(token)
-          ? (url.searchParams.get("ephemeral") === "1"
-            // The token was minted in a storage-blocked page: it exists only
-            // there, so the journey-recorder page (which mints its own token)
-            // could never find a report delivered under it.
-            ? "The visitor token in this URL was minted in a storage-blocked page and exists only there. A browser-delivered report would be retained under it, but no other page can read it back — the journey-recorder page will mint a different token. Cross-page readback is unavailable in this browser."
-            : "After leaving this page, use the journey-recorder page&#39;s &quot;Check what the endpoint has stored&quot; button (same visitor token) to look for a browser-delivered report.")
-          : "No visitor token was included, so any browser-delivered report will be counted but not stored. Re-open this page from the header-anatomy builder to include your token."
-      }</p></section>
+    token && DPO_TOKEN.test(token)
+      ? (url.searchParams.get("ephemeral") === "1"
+        // The token was minted in a storage-blocked page: it exists only
+        // there, so the journey-recorder page (which mints its own token)
+        // could never find a report delivered under it.
+        ? "The visitor token in this URL was minted in a storage-blocked page and exists only there. A browser-delivered report would be retained under it, but no other page can read it back — the journey-recorder page will mint a different token. Cross-page readback is unavailable in this browser."
+        : "After leaving this page, use the journey-recorder page&#39;s &quot;Check what the endpoint has stored&quot; button (same visitor token) to look for a browser-delivered report.")
+      : "No visitor token was included, so any browser-delivered report will be counted but not stored. Re-open this page from the header-anatomy builder to include your token."
+  }</p></section>
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main></body></html>`;
       return new Response(html, {
@@ -368,21 +368,27 @@ Reporting-Endpoints: ${esc(reportingEndpoints)}</code></pre></section>
         body,
       });
       if (stored === "at-capacity") {
-        return jsonResponse({
-          stored: false,
-          scoped: true,
-          error: "The demo report store is at capacity for new visitor tokens. " +
-            "Stored reports expire after an hour — retry later.",
-        }, { status: 429 });
+        return jsonResponse(
+          {
+            stored: false,
+            scoped: true,
+            error: "The demo report store is at capacity for new visitor tokens. " +
+              "Stored reports expire after an hour — retry later.",
+          },
+          { status: 429 },
+        );
       }
       if (stored === "kv-error") {
-        return jsonResponse({
-          stored: false,
-          scoped: true,
-          error: "The report store rejected this write (transient KV failure). " +
-            "The delivery was not retained (rolled back where necessary) — retry, " +
-            "or check back without relying on it.",
-        }, { status: 503 });
+        return jsonResponse(
+          {
+            stored: false,
+            scoped: true,
+            error: "The report store rejected this write (transient KV failure). " +
+              "The delivery was not retained (rolled back where necessary) — retry, " +
+              "or check back without relying on it.",
+          },
+          { status: 503 },
+        );
       }
       const current = await dpoReadReports(token);
       return jsonResponse({ stored: true, scoped: true, totalStored: current?.length ?? 1 });
@@ -400,9 +406,10 @@ Reporting-Endpoints: ${esc(reportingEndpoints)}</code></pre></section>
     }
     const bucket = await dpoReadReports(token);
     if (bucket === null) {
-      return jsonResponse({
-        error: "The report store is temporarily unreadable (KV failure). Retry shortly.",
-      }, { status: 503 });
+      return jsonResponse(
+        { error: "The report store is temporarily unreadable (KV failure). Retry shortly." },
+        { status: 503 },
+      );
     }
     return jsonResponse({
       count: bucket.length,
