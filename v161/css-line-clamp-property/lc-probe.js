@@ -65,6 +65,8 @@
     // descendant rules; it lives for one synchronous measurement and is removed before any other lookup.
     const clone = el.cloneNode(true);
     clone.style.lineClamp = "none";
+    // Also undo the prefixed recipe, which still clamps when the unprefixed property is unsupported.
+    clone.style.webkitLineClamp = "none";
     clone.style.maxBlockSize = "none";
     clone.style.blockSize = "auto";
     clone.style.position = "absolute";
