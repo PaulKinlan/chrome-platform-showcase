@@ -46,6 +46,9 @@
       max-height: 12rem; overflow-y: auto; margin-bottom: 1.5rem; white-space: pre-wrap;
     }
     pre { overflow-x: auto; }
+    .ctrl-row button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .ooo { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; margin-bottom: 1rem; font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-charcoal); }
+    .ooo input { width: 1.2rem; height: 1.2rem; }
   </style>
 </head>
 <body>
@@ -71,6 +74,8 @@
     <div class="state" id="stLogging">logging<small>recording diagnostics</small></div>
     <div class="state" id="stDone">finalised / discarded<small>back to idle</small></div>
   </div>
+
+  <label class="ooo"><input type="checkbox" id="oooToggle"> Allow out-of-order calls (enables every button so you can trigger the spec's InvalidStateError)</label>
 
   <div class="ctrl-row">
     <button id="startBtn" type="button">startDiagnosticLogging()</button>
@@ -133,7 +138,7 @@ RTCPeerConnection.cancelDiagnosticLogging();
   };
   const available = !!(api.start && api.stop && api.cancel);
 
-  // The pre-rewrite surface Chrome 154 still exposes behind its flag: keep it
+  // The pre-rewrite navigator.rtc surface some older builds exposed behind a flag: keep it
   // visible and labelled rather than pretending it is the current API.
   const legacy = !!(navigator.rtc && typeof navigator.rtc.finishDiagnosticLogging === "function");
 
@@ -155,12 +160,34 @@ RTCPeerConnection.cancelDiagnosticLogging();
     $("stDone").classList.toggle("active", state === "done");
   }
   function setButtons() {
-    $("startBtn").disabled = !available || logging;
-    $("stopBtn").disabled = !available || !logging;
-    $("cancelBtn").disabled = !available || !logging;
+    const any = available && $("oooToggle").checked;
+    $("startBtn").disabled = !available || (logging && !any);
+    $("stopBtn").disabled = !available || (!logging && !any);
+    $("cancelBtn").disabled = !available || (!logging && !any);
   }
 
+  // --- demo ---
+  // An out-of-order call: the spec requires InvalidStateError and no state change.
+  // Returns true when the call was out of order (and has been fully handled here).
+  function outOfOrder(name, call) {
+    addLog(`→ ${name}() while ${logging ? "logging" : "idle"} (out of order)`);
+    try {
+      const value = call();
+      addLog(`✗ expected InvalidStateError, but the call returned ${JSON.stringify(value ?? null)}`);
+      setStatus(`${name}() did not throw out of order — the spec requires InvalidStateError.`, "err");
+      window.showcaseTelemetry?.assert("rtc-out-of-order-throws", false, { name });
+    } catch (e) {
+      const ok = e.name === "InvalidStateError";
+      addLog(`${ok ? "✓" : "✗"} threw ${e.name}: ${e.message} (state unchanged: ${logging ? "logging" : "idle"})`);
+      setStatus(`${name}() out of order threw ${e.name}${ok ? ", as the spec requires" : " (expected InvalidStateError)"}.`, ok ? "ok" : "err");
+      window.showcaseTelemetry?.assert("rtc-out-of-order-throws", ok, { name, error: e.name });
+    }
+    setButtons();
+  }
+  // --- /demo ---
+
   function start() {
+    if (logging) return outOfOrder("startDiagnosticLogging", api.start);
     setStatus("Calling startDiagnosticLogging()…");
     addLog("→ startDiagnosticLogging()");
     try {
@@ -181,6 +208,7 @@ RTCPeerConnection.cancelDiagnosticLogging();
   }
 
   function stop() {
+    if (!logging) return outOfOrder("stopDiagnosticLogging", api.stop);
     setStatus("Calling stopDiagnosticLogging()…");
     addLog("→ stopDiagnosticLogging()");
     try {
@@ -199,6 +227,7 @@ RTCPeerConnection.cancelDiagnosticLogging();
   }
 
   function cancel() {
+    if (!logging) return outOfOrder("cancelDiagnosticLogging", api.cancel);
     setStatus("Calling cancelDiagnosticLogging()…");
     addLog("→ cancelDiagnosticLogging()");
     try {
@@ -226,7 +255,11 @@ RTCPeerConnection.cancelDiagnosticLogging();
     setStatus("RTCPeerConnection.startDiagnosticLogging() is not available — see the note above.", "warn");
     logEl.textContent = "Static diagnostic-logging surface unavailable — enable the flag to make real calls.";
   }
+  addEventListener("DOMContentLoaded", () => {
+    window.showcaseTelemetry?.support("RTCPeerConnection.startDiagnosticLogging", available ? "supported" : "unsupported", { legacy });
+  });
   setButtons();
+  $("oooToggle").addEventListener("change", setButtons);
   $("startBtn").addEventListener("click", start);
   $("stopBtn").addEventListener("click", stop);
   $("cancelBtn").addEventListener("click", cancel);
