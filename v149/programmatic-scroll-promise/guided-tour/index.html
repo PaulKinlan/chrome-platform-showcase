@@ -127,7 +127,7 @@
   <header class="lede-block">
     <p class="eyebrow">v149 · Scroll · Promises</p>
     <h1>Guided Tour</h1>
-    <p class="lede">Chain scroll Promises to create a sequential guided tour — each stop waits for the scroll to finish before highlighting the section and moving to the next. Interruptions (user scrolling) trigger rejection, letting you abort the sequence cleanly.</p>
+    <p class="lede">Chain scroll Promises to create a sequential guided tour — each stop waits for the scroll to finish before highlighting the section and moving to the next. When something interrupts a scroll, the promise still resolves, with <code>{ interrupted: true }</code>, so the tour checks that flag to abort cleanly.</p>
   </header>
 
   <div class="support-note" id="support-note">
@@ -163,8 +163,8 @@
     </div>
     <div class="tour-section" id="stop-2" data-stop="2">
       <div class="stop-num">stop 3 · interruption handling</div>
-      <div class="stop-heading">Rejection on interruption</div>
-      <div class="stop-body">If the user scrolls manually mid-animation, the Promise rejects. A <code>try/catch</code> lets you detect the interruption and decide whether to abort the sequence or resume from the current position.</div>
+      <div class="stop-heading">Interruption is a result, not an error</div>
+      <div class="stop-body">If another scroll cuts in mid-animation, the Promise resolves with <code>{ interrupted: true }</code> rather than rejecting (observed in Chrome 158). Check the flag to decide whether to abort the sequence or resume from the current position; a <code>try/catch</code> alone never sees it.</div>
     </div>
     <div class="tour-section" id="stop-3" data-stop="3">
       <div class="stop-num">stop 4 · scrollTo() and scrollBy()</div>
@@ -186,16 +186,14 @@
 
 async function runTour() {
   for (const stop of stops) {
-    try {
-      // Waits for scroll animation to complete before continuing
-      await stop.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      highlight(stop);
-      await pause(800); // time at each stop
-    } catch {
-      // User interrupted scroll — abort tour
+    // Resolves when the animation ends; interruption is reported, not thrown
+    const result = await stop.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (result?.interrupted) {
       console.log('Tour interrupted');
       return;
     }
+    highlight(stop);
+    await pause(800); // time at each stop
   }
 }
 
@@ -259,17 +257,23 @@ async function scrollToStop(idx) {
   try {
     const result = stop.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     if (result && typeof result.then === 'function') {
-      await result;
-      addLog(`<span class="log-resolve">✓ Promise resolved</span> — stop ${idx + 1} scroll complete`);
+      const outcome = await result;
+      if (outcome && outcome.interrupted) {
+        addLog(`<span class="log-reject">✓ Promise resolved { interrupted: true }</span> — scroll to stop ${idx + 1} was cut short`);
+        return { interrupted: true };
+      }
+      addLog(`<span class="log-resolve">✓ Promise resolved { interrupted: false }</span> — stop ${idx + 1} scroll complete`);
     } else {
       // Fallback: approximate with timeout
       await pause(400);
       addLog(`<span style="color:var(--accent-amber)">~ Promise not available — using timeout fallback</span>`);
     }
   } catch (e) {
-    addLog(`<span class="log-reject">✗ Promise rejected</span> — scroll interrupted at stop ${idx + 1}`);
+    // Not expected in Chrome 158 (interruption resolves), kept so a real error is shown.
+    addLog(`<span class="log-reject">✗ Promise rejected: ${e.name}</span> at stop ${idx + 1}`);
     throw e;
   }
+  return { interrupted: false };
 }
 
 async function runTour() {
@@ -287,12 +291,19 @@ async function runTour() {
     if (aborted) break;
     currentStop = i;
     try {
-      await scrollToStop(i);
+      const outcome = await scrollToStop(i);
+      if (outcome.interrupted) {
+        aborted = true;
+        statusLine.textContent = `Tour interrupted at stop ${i + 1}: the scroll promise resolved with interrupted: true.`;
+        addLog(`Tour aborted at stop ${i + 1}`);
+        break;
+      }
       setActive(i);
       statusLine.textContent = `At stop ${i + 1}: "${STOPS[i].querySelector('.stop-heading').textContent}" — pausing ${(pauseMs/1000).toFixed(1)}s`;
       if (i < TOTAL - 1) await pause(pauseMs);
-    } catch {
-      statusLine.textContent = `Tour interrupted at stop ${i + 1} — scroll was cancelled.`;
+    } catch (e) {
+      aborted = true;
+      statusLine.textContent = `Tour stopped at stop ${i + 1}: ${e.name}.`;
       addLog(`Tour aborted at stop ${i + 1}`);
       break;
     }

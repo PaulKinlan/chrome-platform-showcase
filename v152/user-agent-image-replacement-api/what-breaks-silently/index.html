@@ -51,17 +51,17 @@
       </table>
     </div>
     <output id="detail" aria-live="polite">Press the button.</output>
-    <p class="note">The "changes?" column is reasoning, not measurement — no browser here replaces images, so nothing can be observed changing. What <em>is</em> measured is the left-hand side: every one of those properties is read from a real loaded image, so the list of what a page has to work with is complete and current.</p>
+    <p class="note">The "changes?" column is reasoning from the explainer, not measurement — no browser here replaces images, so nothing can be observed changing. What <em>is</em> measured is the "value here" column: every value, including the <code>decode()</code> result and the Resource Timing fetch count, is read from the real loaded image when you press the button.</p>
   </section>
 
   <section class="stage" aria-labelledby="canvas-title">
-    <h2 id="canvas-title">The one thing that would change</h2>
-    <p>The pixels. A page can read them back through a canvas — and for a same-origin image, that works. Whether it would notice a replacement depends on being able to compare against something, which means storing a hash of every image you ship and checking it on every load.</p>
+    <h2 id="canvas-title">The pixels, and why they are not the answer either</h2>
+    <p>A page can read pixels back through a canvas, and for a same-origin image that works. But the explainer's privacy section says that for replacements built from sensitive user data, such as virtual try-on with the user's photo, user agents are expected to isolate the replacement "such that canvas pixel readback reflects only the original image resource". So a pixel hash would match the shipped image exactly when the replacement matters most. It might catch a non-sensitive transformation like colourisation, and only if you stored a hash of every image you ship.</p>
     <div class="buttons">
       <button type="button" id="hash">Hash the pixels of the image above</button>
     </div>
     <output id="hash-detail" aria-live="polite">Not hashed yet.</output>
-    <p class="note">This works, and it is not a solution. It costs a canvas draw and a read-back per image, it fails for cross-origin images because the canvas is tainted, and it tells you that something changed rather than that the browser changed it deliberately at the user's request — which are very different things to respond to.</p>
+    <p class="note">The hash below is real; whether it would change under a replacement is not something this page can test, because no browser replaces images yet. Even where it does change, it costs a canvas draw and a read-back per image, it fails for cross-origin images because the canvas is tainted, and it says that something changed rather than that the browser changed it at the user's request.</p>
   </section>
 
   <section class="stage" aria-labelledby="furniture-title">
@@ -98,32 +98,39 @@
     { name: 'complete', get: (img) => String(img.complete), changes: false, why: 'Whether loading finished. A replaced image is still a loaded image.' },
     { name: 'naturalWidth', get: (img) => String(img.naturalWidth), changes: 'maybe', why: 'The intrinsic size. A substitution might preserve it — and a page cannot tell a preserved size from an unchanged image.' },
     { name: 'naturalHeight', get: (img) => String(img.naturalHeight), changes: 'maybe', why: 'The same, and equally ambiguous.' },
-    { name: 'decode() resolves', get: () => 'yes (a promise)', changes: false, why: 'Decoding succeeds either way. Success is not identity.' },
-    { name: 'the load event', get: () => 'fires once', changes: false, why: 'It fired when your image loaded. A later substitution is not a load.' },
+    { name: 'decode() resolves', get: async (img) => { try { await img.decode(); return 'resolved'; } catch (error) { return `rejected: ${error.name}`; } }, changes: false, why: 'Decoding succeeds either way. Success is not identity.' },
+    { name: 'resource fetches (load)', get: (img) => `${performance.getEntriesByName(img.currentSrc, 'resource').length} fetch(es) in Resource Timing`, changes: false, why: 'The load event and its fetch happened when your image loaded. A later substitution is not a load, so no new entry appears.' },
     { name: 'crossOrigin / referrerPolicy', get: (img) => `${img.crossOrigin ?? '(unset)'} / ${img.referrerPolicy || '(unset)'}`, changes: false, why: 'Your loading configuration, unaffected by what is displayed.' },
-    { name: 'the pixels, via canvas', get: () => 'readable for same-origin', changes: true, why: 'The one observable that genuinely differs — and only if you kept something to compare it against.' },
+    { name: 'the pixels, via canvas', get: () => 'readable for same-origin', changes: 'maybe', why: 'By design, usually not. The explainer expects browsers to isolate sensitive replacements (virtual try-on) so canvas readback reflects only the original resource; only non-sensitive ones (colourisation, upscaling) might show through, and only if you kept a hash to compare.' },
   ];
 
   const FURNITURE = [
     { element: 'A zoom or magnifier control', asserts: 'These pixels reward closer inspection, and are the ones the shop supplied.', after: 'Magnifies content nobody in your organisation has seen.' },
-    { element: 'alt text', asserts: 'A description of this specific image.', after: 'Describes something that is no longer on screen, to precisely the users who cannot see the discrepancy.' },
+    { element: 'alt text', asserts: 'A description of this specific image.', after: 'The explainer lets the browser override the accessible description of a replaced image. Where it does not, your alt describes something no longer on screen, to the users who cannot see the discrepancy.' },
     { element: 'A colour or variant swatch', asserts: 'The photograph shows the option you selected.', after: 'May be contradicted by what is displayed, with no indication which to believe.' },
     { element: 'A "report this photo" link', asserts: 'This photograph was uploaded by the seller.', after: 'Invites a report about an image the seller never uploaded.' },
     { element: 'A watermark or attribution overlay', asserts: 'This image is by this photographer.', after: 'Attributes work to someone who did not make it.' },
     { element: 'A price or size annotation pinned to a region', asserts: 'That part of the picture is that thing.', after: 'Points at coordinates in a different image.' },
   ];
 
-  function read() {
+  let readRun = 0;
+  async function read() {
+    const run = ++readRun;
+    const values = [];
+    for (const entry of OBSERVABLE) {
+      try {
+        values.push(await entry.get(sample));
+      } catch (error) {
+        values.push(`${error.name}`);
+      }
+    }
+    // A later press started while this one awaited decode(); let it render.
+    if (run !== readRun) return;
     const body = document.getElementById('probe');
     body.innerHTML = '';
     let blind = 0;
-    for (const entry of OBSERVABLE) {
-      let value;
-      try {
-        value = entry.get(sample);
-      } catch (error) {
-        value = `${error.name}`;
-      }
+    for (const [index, entry] of OBSERVABLE.entries()) {
+      const value = values[index];
       if (entry.changes === false) blind += 1;
 
       const tr = document.createElement('tr');
@@ -164,8 +171,8 @@
     document.getElementById('probe-caption').textContent =
       `Would this change if the browser swapped the pixels? (${blind} of ${OBSERVABLE.length} would not)`;
     document.getElementById('detail').textContent =
-      `${OBSERVABLE.length} observables read from a real loaded image; ${blind} of them would be identical after a replacement, and exactly one would reliably differ. ` +
-      'That is the case for the feature in one line: without an event, a page would have to hash pixels to learn something the browser already knows.';
+      `${OBSERVABLE.length} observables read from a real loaded image; ${blind} of them would be identical after a replacement, and the rest only might differ. ` +
+      'Even the pixels are not reliable: the explainer expects sensitive replacements to be isolated so canvas readback returns the original. Nothing a page can read is a dependable signal, which is the case for the events.';
 
     console.log(`${LOG} observables=${OBSERVABLE.length} blind=${blind}`);
     globalThis.showcaseTelemetry?.assert('observables-read', true, {
