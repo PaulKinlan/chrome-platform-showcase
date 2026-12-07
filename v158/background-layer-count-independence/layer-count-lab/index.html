@@ -98,8 +98,13 @@ el.style.backgroundPosition = "0px 0px, 10px 10px";     // 2 entries
 getComputedStyle(el).background
 // Chrome ≤157: "rgba(0, 0, 0, 0) linear-gradient(…) … 0px 0px …"
 //              (non-empty — the lists were silently equalised first)
-// Chrome 158+: ""  (empty — mismatched lists are not representable)</code></pre>
+// Chrome 159+: ""  (empty — mismatched lists are not representable)</code></pre>
     <p>The <code>mask-*</code> properties form the other coordinated group in shipping CSS. The table&rsquo;s last row reads <code>mask-position</code> under the same mismatch, clearly labelled as the neighbouring group rather than part of this chromestatus entry &mdash; the css-masking parsing WPTs are listed on the entry because the same engine change covers both.</p>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p>Measured on Chrome for Testing 158.0.8127.88, 159.0.8154.33, 160.0.8195.7 and 161.0.8205.0, headless Linux, 2026-12-07. On 159, 160 and 161 all seven <code>background-*</code> rows kept 3 of 3 entries; <code>mask-position</code> stayed cut to 1 of 3, so the mask longhands are not part of this change. The shorthand did <strong>not</strong> serialise as the empty string the css-values-4 note asks for: <code>getComputedStyle(box).background</code> returned three layers with <code>none</code> in the missing image slots. Setting that string on another element gave it <code>background-image: linear-gradient(&hellip;), none</code>, one image layer more than the source. The declared value (<code>el.style.background</code>) did serialise as <code>""</code>. The verdict line now reports EMPTY, PADDED or EQUALISED from the layer count instead of assuming every non-empty answer is equalised; the feature suite&rsquo;s <code>shorthand-serializes-empty-on-mismatch</code> check fails on these builds for the same reason. CSSBackgroundLayerCountIndependence is "experimental" on branch 8127 (Chrome 158) and "stable" from branch 8154 (Chrome 159, CL 8683743); stock 158 equalises, and 158 with <code>--enable-blink-features=CSSBackgroundLayerCountIndependence</code> preserves.</p>
   </section>
 
   <section>
@@ -149,8 +154,8 @@ getComputedStyle(el).background
   var independent = probeIndependence();
 
   supportNote.innerHTML = independent
-    ? "Computed lists are independent here (Chrome 158 behaviour) — expect every row below to keep all 3 entries and the shorthand to serialise empty while the lists mismatch."
-    : "This browser equalises computed lists (pre-158) — expect every row below to be cut or repeated to the image count, and the shorthand to serialise non-empty because the mismatch was already destroyed. Chrome 158 ships the spec behaviour; on a recent Chromium try <code>--enable-blink-features=CSSBackgroundLayerCountIndependence</code> or <code>--enable-experimental-web-platform-features</code>.";
+    ? "Computed lists are independent here (Chrome 159 behaviour) — expect every row below to keep all 3 entries. The css-values-4 note says the shorthand should then serialise as the empty string; Chrome 159 to 161 serialise a padded list instead (press the button to see which this browser does)."
+    : "This browser equalises computed lists (pre-159) — expect every row below to be cut or repeated to the image count, and the shorthand to serialise non-empty because the mismatch was already destroyed. Chrome 159 ships the spec behaviour; on a recent Chromium try <code>--enable-blink-features=CSSBackgroundLayerCountIndependence</code> or <code>--enable-experimental-web-platform-features</code>.";
   window.showcaseTelemetry?.assert("lab-probe-ran", independent === true || independent === false,
     { independent: independent, labelled: independent ? "native-success" : "honest-unsupported" });
 
@@ -202,7 +207,7 @@ getComputedStyle(el).background
     readout.textContent = "image layers: " + imgCount + " · longhands preserving all 3 entries: " + preservedCount + "/7" +
       (preservedCount === 7
         ? " — full Appendix A behaviour."
-        : (preservedCount === 0 ? " — every list was equalised to the image count (pre-158 behaviour, shown honestly)." : " — partial, unexpected."));
+        : (preservedCount === 0 ? " — every list was equalised to the image count (pre-159 behaviour, shown honestly)." : " — partial, unexpected."));
     window.showcaseTelemetry?.assert("lab-longhands-consistent", preservedCount === 7 || preservedCount === 0,
       { preservedCount: preservedCount, independent: independent });
   }
@@ -217,18 +222,37 @@ getComputedStyle(el).background
     refresh();
   });
 
+  // Count top-level comma-separated layers (commas inside gradients do not count).
+  function countLayers(v) {
+    var depth = 0, n = v ? 1 : 0;
+    for (var i = 0; i < v.length; i++) {
+      var ch = v[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === "," && depth === 0) n++;
+    }
+    return n;
+  }
+
   document.getElementById("serialize-btn").addEventListener("click", function () {
     var v = getComputedStyle(box).background;
     var empty = v === "";
+    var layers = countLayers(v);
+    var outcome = empty ? "empty" : layers > imgCount ? "padded" : "equalised";
     var lines = [];
     lines.push("getComputedStyle(box).background:");
     lines.push(empty ? "  \"\"  (empty string)" : "  \"" + v + "\"");
-    lines.push(empty
-      ? "verdict: EMPTY — the mismatched lists are not representable in the shorthand, exactly as Appendix A requires."
-      : "verdict: NON-EMPTY — this engine equalised the lists first, so the shorthand could serialise. Chrome 158 returns \"\" here.");
+    lines.push("background-image layers: " + imgCount + " · layers in the serialisation: " + layers);
+    lines.push(outcome === "empty"
+      ? "verdict: EMPTY. The mismatched lists are not representable in the shorthand, as the css-values-4 Appendix A note says."
+      : outcome === "padded"
+      ? "verdict: PADDED. This engine kept every entry but serialised " + layers + " layers, filling the missing images with none. The Appendix A note says \"\" here; re-applying this string adds " + (layers - imgCount) + " empty image layer(s)."
+      : "verdict: EQUALISED. The lists were cut to the image count before serialising, so the extra entries are not in the string.");
     readout.textContent = lines.join("\n");
+    // Consistency check: independent lists must never serialise truncated.
     window.showcaseTelemetry?.assert("shorthand-serialisation-matches-tier",
-      empty === independent, { empty: empty, independent: independent });
+      independent ? outcome !== "equalised" : outcome === "equalised",
+      { empty: empty, outcome: outcome, layers: layers, imgCount: imgCount, independent: independent });
   });
 
   refresh();
