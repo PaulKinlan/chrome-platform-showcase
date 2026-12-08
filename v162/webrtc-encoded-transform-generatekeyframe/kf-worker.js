@@ -48,12 +48,14 @@ async function encryptFrame(frame) {
   const data = new Uint8Array(frame.data);
   const head = clearBytes(frame);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, crypt.sendKey, data.subarray(head)));
+  // Capture key and id together: a join can rotate them while encrypt() is pending.
+  const key = crypt.sendKey, keyId = crypt.sendKeyId;
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data.subarray(head)));
   const out = new Uint8Array(head + body.length + 13);
   out.set(data.subarray(0, head), 0);
   out.set(body, head);
   out.set(iv, head + body.length);
-  out[out.length - 1] = crypt.sendKeyId;
+  out[out.length - 1] = keyId;
   frame.data = out.buffer;
 }
 
@@ -115,6 +117,12 @@ self.onmessage = async (event) => {
   const m = event.data || {};
   if (m.cmd === "gen") return generate(m.side || "send", m.rid, m.label || "gen");
   if (m.cmd === "skfr") return requestFromReceiver(m.label || "skfr");
+  if (m.cmd === "gen-twice") {
+    // Both calls in this one task, before either is awaited.
+    generate("send", undefined, m.labels[0]);
+    generate("send", undefined, m.labels[1]);
+    return;
+  }
   if (m.cmd === "report") { report = m.mode; return; }
   if (m.cmd === "crypto-start") {
     // Sender encrypts with key 1; the receiver has no key yet (a late joiner).

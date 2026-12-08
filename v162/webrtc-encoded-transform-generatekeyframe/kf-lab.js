@@ -106,18 +106,22 @@
       remoteVideo.srcObject = new MediaStream([e.track]);
       remoteVideo.play().catch(() => {});
     };
-    await pc1.setLocalDescription();
-    await pc2.setRemoteDescription(pc1.localDescription);
-    await pc2.setLocalDescription();
-    await pc1.setRemoteDescription(pc2.localDescription);
-
     function stop() {
       stopDraw();
       stream.getTracks().forEach((t) => t.stop());
       pc1.close();
       pc2.close();
       worker.terminate();
-      if (audioCtx) audioCtx.close();
+      if (audioCtx && audioCtx.state !== "closed") audioCtx.close();
+    }
+    try {
+      await pc1.setLocalDescription();
+      await pc2.setRemoteDescription(pc1.localDescription);
+      await pc2.setLocalDescription();
+      await pc1.setRemoteDescription(pc2.localDescription);
+    } catch (err) {
+      stop(); // a failed negotiation must not leave the canvas loop, track, worker or connections running
+      throw err;
     }
     return { worker, on, stop, remoteVideo, sender: transceiver.sender, audioSender, pc1, pc2, track: stream.getVideoTracks()[0] };
   }

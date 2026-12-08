@@ -87,8 +87,16 @@
       svg.pauseAnimations();
       svg.setCurrentTime(progress);
       const computed = cssD ? getComputedStyle(path).d : "";
-      const y = path.getBBox().y;
-      return { computed, arcs: parseArcs(computed), bboxY: Math.round(y * 10) / 10 };
+      const box = path.getBBox();
+      let arcs = parseArcs(computed);
+      if (!arcs.length) {
+        // No CSS d to read: match the animated geometry against the two keyframes drawn statically.
+        const ref = (d) => { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); svg.append(p); const b = p.getBBox(); p.remove(); return b; };
+        const same = (a, b) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+        if (same(box, ref(toD))) arcs = parseArcs(toD);
+        else if (same(box, ref(fromD))) arcs = parseArcs(fromD);
+      }
+      return { computed, arcs, bboxY: Math.round(box.y * 10) / 10 };
     } finally {
       svg.remove();
     }
