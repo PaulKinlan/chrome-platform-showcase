@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebRTC Encoded Transform: generateKeyFrame — Chrome 162 — chrome platform showcase</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="./kf.css">
+</head>
+<body>
+<!--
+RESEARCH RECORD (daily build routine, 2026-12-08)
+Feature id: 5191490363064320 · listing name "WebRTC Encoded Transform: generateKeyFrame" · listed in milestones 160 (dev trial)
+  and 162 (ships), built once here in v162 (one folder per feature). Category WebRTC · Blink>WebRTC>PeerConnection ·
+  "Chromium catches up" (Firefox and Safari ship it) · owner guidou@ · bug crbug.com/399327934.
+Spec: https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpscripttransformer-generatekeyframe
+  generateKeyFrame(optional DOMString rid) runs the "generate key frame algorithm": reject InvalidStateError if the frame
+  source is not an encoder or not a video RTCRtpSender's encoder; reject TypeError if rid breaks RFC 8851 grammar; in
+  parallel, drop inactive layers and layers whose track ended, filter by rid, reject NotFoundError if none remain; skip
+  layers already pending; queue a pending key frame task; resolve "just before" the key frame is enqueued on readable.
+  Related on the same interface: sendKeyFrameRequest() (receiver asks the remote sender, RTCP PLI/FIR) and the
+  keyframerequest event (KeyFrameRequestEvent, cancelable) fired on the sender transformer when the encoder gets a request.
+  Docs and sample: MDN RTCRtpScriptTransformer/generateKeyFrame (the ChromeStatus explainer and sample links point there).
+Flag: runtime_enabled_features.json5 `RTCRtpScriptTransformerGenerateKeyFrame`, status "experimental" on main (read
+  2026-12-08) and on branch 8195 (160); absent on 8127 (158).
+Ground truth in this container, 2026-12-08 (headless Linux, CfT 160.0.8195.7 and 161.0.8207.0, loopback call, VP8):
+  - No flag: typeof transformer.generateKeyFrame === "undefined"; sendKeyFrameRequest exists and resolves.
+  - Flag on: plain call resolves in 23 to 37 ms and the next sender frame is a key frame; two calls in the same frame both
+    resolve on the same key frame; on the receiver transformer -> InvalidStateError "Transformer is not attached to a video
+    RTCRtpSender."; rid "@@bad" -> TypeError "Invalid rid."; rid "nope" -> NotFoundError "No active video encoding matches
+    the key frame request."
+  - receiver sendKeyFrameRequest() produced a sender key frame, but no keyframerequest event fired on the sender transformer.
+Use-case portfolio:
+  1. starter      -> start (loopback call, a button that asks for a key frame, a strip of frame types)
+  2. boundary     -> rejection-matrix (every rejection branch, coalescing, ended track, and the receiver-side request path)
+  3. composition  -> late-joiner-keys (Web Crypto AES-GCM frame encryption, key rotation for a late joiner: time to first
+                     picture with generateKeyFrame, with a receiver keyframe request, and with neither)
+Not applicable: a simulcast rid-targeting angle that runs for real (a single-page loopback negotiates no simulcast layers, so
+  only the rid validation branches can be exercised; the matrix shows them), a server angle (the API is in-browser only).
+-->
+<main>
+  <p class="crumbs"><a href="/v162/">&larr; Chrome 162</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v162 · webrtc · encoded transform</p>
+    <h1>WebRTC Encoded Transform: generateKeyFrame</h1>
+    <p class="lede">Inside a WebRTC encoded transform worker, <code>transformer.generateKeyFrame(rid)</code> asks the video encoder feeding that transformer for a key frame, and resolves just before the key frame arrives on <code>transformer.readable</code>. An end-to-end encryption transform can call it right after switching keys, so receivers that only hold the new key can start decoding at once. Firefox and Safari already ship it; Chrome lists it for 162 and has it behind a flag in 160 and 161.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Off by default up to Canary 161.0.8207.0</strong> (runtime flag <code>RTCRtpScriptTransformerGenerateKeyFrame</code>, experimental). Turn on <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome 160 or later with <code>--enable-blink-features=RTCRtpScriptTransformerGenerateKeyFrame</code>. Chrome 158 does not have the flag.
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <section><h2>concepts</h2><ol class="demo-list">
+    <li class="demo-card">
+      <h3><a href="./start/">Ask the encoder for a key frame</a></h3>
+      <p>Track A starter: a loopback call in this page, a sender transform in a worker, and a button that calls <code>generateKeyFrame()</code>. Each sender frame shows up in a strip as key or delta, so you can see which frame the call produced and how long the promise took.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./rejection-matrix/">Every way the call can fail</a></h3>
+      <p>Boundary tests: the receiver's transformer, an audio sender, a malformed rid, a rid no layer has, an ended track, and two calls in one frame. Plus the receiver-side <code>sendKeyFrameRequest()</code> and whether the sender sees a <code>keyframerequest</code> event.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./late-joiner-keys/">Rotate the key for a late joiner</a></h3>
+      <p>Composition with Web Crypto: frames are AES-GCM encrypted in the worker and a receiver joins with only the new key. Measure the time to the first picture when the sender calls <code>generateKeyFrame()</code>, when the receiver calls <code>sendKeyFrameRequest()</code>, and when nobody asks.</p>
+    </li>
+  </ol></section>
+
+  <section id="why"><h2>why it shipped</h2>
+    <p>Encoded transforms are how web apps add end-to-end encryption on top of WebRTC: the worker encrypts each encoded frame before it is packetized, so an SFU forwards media it cannot read. When the key changes, a receiver that has only the new key cannot decode delta frames that depend on frames it could not decrypt. It needs a key frame encrypted with the new key, as soon as possible.</p>
+    <p>ChromeStatus notes that another API to generate key frames already existed, and calls this one "more ergonomic" for transforms. Inside the worker, the alternatives are indirect: the receiver can ask with <code>sendKeyFrameRequest()</code>, which goes back to the sender over RTCP, or the app can wait for the receiver's decoder to fail and request one itself. <code>generateKeyFrame()</code> lets the transform that knows the key changed make the request locally, and its promise resolves just before the key frame it produced, so the worker knows where the new key takes effect.</p>
+  </section>
+
+  <section><h2>references</h2><ul>
+    <li><a href="https://chromestatus.com/feature/5191490363064320" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+    <li><a href="https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpscripttransformer-generatekeyframe" target="_blank" rel="noopener">Spec: WebRTC Encoded Transform, generateKeyFrame()</a></li>
+    <li><a href="https://w3c.github.io/webrtc-encoded-transform/#generate-key-frame-algorithm" target="_blank" rel="noopener">Spec: the generate key frame algorithm</a></li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpScriptTransformer/generateKeyFrame" target="_blank" rel="noopener">MDN: RTCRtpScriptTransformer.generateKeyFrame() (explainer and sample)</a></li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpScriptTransformer/sendKeyFrameRequest" target="_blank" rel="noopener">MDN: RTCRtpScriptTransformer.sendKeyFrameRequest()</a></li>
+    <li><a href="https://issues.chromium.org/issues/399327934" target="_blank" rel="noopener">Chromium bug 399327934</a></li>
+    <li><a href="https://webrtc.github.io/samples/src/content/insertable-streams/endtoend-encryption/" target="_blank" rel="noopener">webrtc-samples: end-to-end encryption with encoded transforms</a></li>
+    <li><a href="/v141/webrtc-encoded-transform-v2/">Related demo: WebRTC Encoded Transform V2 (Chrome 141)</a></li>
+  </ul></section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="./kf-lab.js"></script>
+</body>
+</html>
