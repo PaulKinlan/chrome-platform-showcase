@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Close the tab that started the job — Dedicated workers in shared workers — Chrome 163</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../dw.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v163/dedicated-workers-in-shared-workers/">&larr; Dedicated workers in shared workers</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v163 · workers · track b · the lifetime problem</p>
+    <h1>Close the tab that started the job</h1>
+    <p class="lede">Two "tabs" (iframes on this page) share one shared worker. Tab A starts a long prime count, then tab A is closed while tab B is still watching. Does the job survive? With today's workaround the worker belongs to tab A, so it should die with it. With the feature, the shared worker owns the child, so it should keep going for tab B. This page runs both and records what actually happened.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Not in any Chrome build yet (checked 2026-12-09).</strong> The "shared worker owns the child" run needs <code>Worker</code> in <code>SharedWorkerGlobalScope</code>, which Chrome lists for 163 (runtime feature <code>DedicatedWorkerFromSharedWorker</code>, Chromium CL 8926824 still in review). The workaround run works in every Chrome with shared workers.
+    <span class="support-line" id="support-line">Asking the shared worker&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: close tab A halfway through</h2>
+    <fieldset class="choice">
+      <legend>Who owns the dedicated worker?</legend>
+      <label><input type="radio" name="mode" value="tab-owned" checked> <span>Tab A owns it (today's workaround)</span></label>
+      <label><input type="radio" name="mode" value="native"> <span>The shared worker owns it (the feature)</span></label>
+    </fieldset>
+    <div class="controls">
+      <button type="button" id="run">Run: start in tab A, close tab A at 25%</button>
+    </div>
+    <div class="frames" id="tabs">
+      <div class="frame-box"><h3>Tab A (starts the job)</h3><div id="tab-a"></div></div>
+      <div class="frame-box"><h3>Tab B (only watches)</h3><div id="tab-b"></div></div>
+    </div>
+    <progress id="bar" max="1" value="0" aria-label="Job progress as seen by this page"></progress>
+    <ol class="timeline" id="timeline" aria-label="Timeline of the run"></ol>
+    <div class="readout" id="readout" role="status" aria-live="polite">Pick an owner and press Run.</div>
+  </section>
+
+  <details class="show-code" data-code-label="Starting the job from tab A, two ways">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol>
+      <li>Tab A, tab B and this page each run <code>new SharedWorker(hub, { name })</code> with the same name, so all three talk to one hub. The tabs are <code>srcdoc</code> iframes, which share this page's origin.</li>
+      <li><strong>Tab A owns it:</strong> tab A runs <code>new Worker()</code>, wires it to the hub with a <code>MessageChannel</code>, and the hub forwards progress to everyone. Removing tab A's iframe destroys its document, and a dedicated worker is closed when its owner goes away.</li>
+      <li><strong>The shared worker owns it:</strong> tab A only sends <code>{ cmd: "start-native" }</code>. The hub runs <code>new Worker()</code> itself. Its owner is the shared worker, which stays alive while any client (tab B, this page) is connected.</li>
+      <li>The page counts the job as stalled if no progress message arrives for 2 seconds after tab A is closed.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks" id="checks">
+      <summary>Run both owners back to back (about 15 seconds)</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <caption>Expected values follow the HTML worker lifetime rules and the ChromeStatus motivation</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Open to run&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p id="findings-text">Tested 2026-12-09 on Linux, headless. <strong>Chrome for Testing 161.0.8209.0:</strong> with tab A as owner, progress stopped as soon as tab A's iframe was removed and the job never finished; the hub's end of the channel got no <code>close</code> event (in Firefox either), so the hub could not tell the job was gone and only a timeout can detect it. The shared-worker-owned run was refused with <code>ReferenceError: Worker is not defined</code>. <strong>Playwright's Firefox 155.0:</strong> the tab-owned run stalled the same way; the shared-worker-owned run kept reporting progress to tab B and this page after tab A was removed at 25% (112 more progress messages) and finished about 3.8 seconds later.</p>
+    <ul>
+      <li><a href="../">Dedicated workers in shared workers</a> &mdash; all concepts</li>
+      <li><a href="../start/">Start a worker from a shared worker</a></li>
+      <li><a href="../worker-tree/">What a shared worker's child can be</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../hub-client.js"></script>
+<script>
+  // --- demo ---
+  // The script inside each tab iframe. Tab A starts the job one of two ways.
+  function tabScript(hubURL, name, label) {
+    return `<!doctype html><meta charset="utf-8"><body style="margin:6px;font:12px/1.4 ui-monospace,monospace">
+<p id="s">${label}: connecting…</p><script>
+const hub = new SharedWorker(${JSON.stringify(hubURL)}, { name: ${JSON.stringify(name)} });
+hub.port.onmessage = (e) => {
+  const m = e.data;
+  if (m.ev === "job" && m.event === "progress") document.getElementById("s").textContent = "${label} sees " + m.mode + " job: " + Math.round(100 * m.done / m.limit) + "%";
+  if (m.ev === "job" && m.event === "done") document.getElementById("s").textContent = "${label} sees the job finish: " + m.count + " primes";
+  if (m.ev === "job" && m.event === "refused") document.getElementById("s").textContent = "${label}: hub refused (" + m.error.message + ")";
+  if (m.ev === "hello") document.getElementById("s").textContent = "${label}: connected to the hub";
+};
+hub.port.start();
+addEventListener("message", (e) => {
+  if (e.origin !== self.origin || !e.data || e.data.cmd !== "start") return;  // location.origin is "null" in about:srcdoc
+  if (e.data.mode === "native") {
+    hub.port.postMessage({ cmd: "start-native", limit: e.data.limit });       // the hub owns the child
+  } else {
+    const child = new Worker(new URL("child-worker.js", ${JSON.stringify(hubURL)}));  // this tab owns the child
+    const ch = new MessageChannel();
+    child.postMessage({ cmd: "wire" }, [ch.port1]);
+    hub.port.postMessage({ cmd: "adopt", limit: e.data.limit, owner: "tab A" }, [ch.port2]);
+  }
+});
+<\/script>`;
+  }
+  // --- /demo ---
+
+  const HUB_URL = new URL(hubClient.HUB, location.href).href;
+  const timeline = document.getElementById("timeline");
+  const readout = document.getElementById("readout");
+  const bar = document.getElementById("bar");
+  function log(text) { const li = document.createElement("li"); li.textContent = text; timeline.append(li); }
+  function makeTab(host, name, label) {
+    const f = document.createElement("iframe");
+    f.className = "tab-frame";
+    f.title = label + ", a client of the shared worker";
+    f.srcdoc = tabScript(HUB_URL, name, label);
+    host.replaceChildren(f);
+    return new Promise((res) => f.addEventListener("load", () => setTimeout(() => res(f), 300), { once: true }));
+  }
+
+  // One full run: returns { started, refused, survived, finished, progressAfterClose }.
+  async function runOnce(mode, opts = {}) {
+    const name = "tabs-" + Math.random().toString(36).slice(2);
+    const hostA = opts.hidden ? document.createElement("div") : document.getElementById("tab-a");
+    const hostB = opts.hidden ? document.createElement("div") : document.getElementById("tab-b");
+    if (opts.hidden) { hostA.className = hostB.className = "fixtures"; document.body.append(hostA, hostB); }
+    const me = hubClient.connect(name);
+    const [tabA] = await Promise.all([makeTab(hostA, name, "Tab A"), makeTab(hostB, name, "Tab B")]);
+    const t0 = performance.now();
+    const ms = () => Math.round(performance.now() - t0) + " ms";
+    const r = { mode, started: false, refused: null, closedAt: null, progressAfterClose: 0, finished: false };
+    let lastProgress = 0, closed = false;
+    return await new Promise((resolve) => {
+      let stallTimer = null;
+      function finish() {
+        clearTimeout(stallTimer);
+        me.send({ cmd: "bye" });
+        me.worker.port.close();
+        if (opts.hidden) { hostA.remove(); hostB.remove(); }
+        resolve(r);
+      }
+      function armStall() {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => { if (!opts.hidden) log(ms() + ": no progress for 2 s after tab A closed: the job is gone"); finish(); }, 2000);
+      }
+      me.on((m) => {
+        if (m.ev !== "job") return;
+        if (m.event === "refused") { r.refused = m.error.name + ": " + m.error.message; if (!opts.hidden) log(ms() + ": hub refused: " + r.refused); finish(); return; }
+        if (m.event === "started") { r.started = true; if (!opts.hidden) log(ms() + ": job started (" + (mode === "native" ? "owner: shared worker" : "owner: tab A") + ")"); return; }
+        if (m.event === "port-closed") { if (!opts.hidden) log(ms() + ": hub saw a close event on tab A's port"); return; }
+        if (m.event === "progress") {
+          lastProgress = m.done / m.limit;
+          if (!opts.hidden) bar.value = lastProgress;
+          if (closed) { r.progressAfterClose++; armStall(); }
+          if (!closed && lastProgress >= 0.25) {
+            closed = true;
+            r.closedAt = Math.round(lastProgress * 100);
+            tabA.remove();
+            if (!opts.hidden) { const p = document.createElement("p"); p.className = "field"; p.textContent = "Tab A was closed here (iframe removed at " + r.closedAt + "%)."; hostA.append(p); }
+            if (!opts.hidden) log(ms() + ": tab A closed at " + r.closedAt + "% (iframe removed)");
+            armStall();
+          }
+        }
+        if (m.event === "done") {
+          r.finished = true;
+          if (!opts.hidden) { bar.value = 1; log(ms() + ": job finished, " + m.count.toLocaleString() + " primes, reported to the remaining clients"); }
+          finish();
+        }
+      });
+      tabA.contentWindow.postMessage({ cmd: "start", mode, limit: 3000000 }, location.origin);
+      setTimeout(() => { if (!r.started && !r.refused) { if (!opts.hidden) log(ms() + ": no answer from the hub"); finish(); } }, 6000);
+    });
+  }
+
+  function verdict(r) {
+    if (r.refused) return "The shared worker could not start a child (" + r.refused + "). This browser does not expose Worker in shared workers; try the tab-owned run to see today's problem.";
+    if (r.finished) return "The job SURVIVED: tab A closed at " + r.closedAt + "%, and " + r.progressAfterClose + " more progress messages reached tab B and this page before it finished.";
+    return "The job DIED with tab A: progress stopped at " + r.closedAt + "% and never resumed (" + r.progressAfterClose + " progress messages after the close).";
+  }
+
+  let running = false;
+  document.getElementById("run").addEventListener("click", async (e) => {
+    if (running) return;
+    running = true; e.target.disabled = true;
+    timeline.replaceChildren(); bar.value = 0;
+    const mode = document.querySelector("input[name=mode]:checked").value;
+    readout.textContent = "Running…";
+    const r = await runOnce(mode);
+    readout.textContent = verdict(r);
+    if (mode === "tab-owned") window.showcaseTelemetry?.assert("tab-owned-job-dies-with-tab", !r.finished, { after: r.progressAfterClose });
+    else if (!r.refused) window.showcaseTelemetry?.assert("native-job-survives-tab", r.finished, { after: r.progressAfterClose });
+    running = false; e.target.disabled = false;
+  });
+
+  const me0 = hubClient.connect("probe-" + Math.random().toString(36).slice(2));
+  if (me0) {
+    me0.send({ cmd: "probe" });
+    me0.once("probe", 6000).then((m) => {
+      const p = m && m.result;
+      const state = hubClient.reportSupport(p);
+      document.getElementById("support-banner").dataset.tier = state === "supported" ? "supported" : "missing";
+      document.getElementById("support-line").textContent = hubClient.probeText(p);
+      me0.worker.port.close();
+    });
+  } else {
+    document.getElementById("support-line").textContent = "SharedWorker is not available in this browser (for example Chrome on Android), so this page cannot run here.";
+    document.getElementById("run").disabled = true;
+  }
+
+  document.getElementById("checks").addEventListener("toggle", async (ev) => {
+    if (!ev.target.open || ev.target.dataset.ran || !me0) return;
+    ev.target.dataset.ran = "1";
+    const a = await runOnce("tab-owned", { hidden: true });
+    const b = await runOnce("native", { hidden: true });
+    const rows = [
+      ["Tab-owned job stops when its tab closes", "stops", a.finished ? "finished" : "stopped at " + a.closedAt + "%", !a.finished],
+      ["Shared-worker-owned job starts", "started", b.refused ? "refused: " + b.refused : b.started ? "started" : "no answer", b.started],
+      ["Shared-worker-owned job survives the starting tab", "finishes", b.refused ? "not run" : b.finished ? "finished" : "stopped at " + b.closedAt + "%", b.finished],
+    ];
+    document.getElementById("checks-body").replaceChildren(...rows.map(([n, ex, m, ok]) => {
+      const tr = document.createElement("tr");
+      [n, ex, m].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.append(td); });
+      const td = document.createElement("td"); td.className = ok ? "pass" : "fail"; td.textContent = ok ? "pass" : "fail"; tr.append(td);
+      return tr;
+    }));
+  });
+</script>
+</body>
+</html>
