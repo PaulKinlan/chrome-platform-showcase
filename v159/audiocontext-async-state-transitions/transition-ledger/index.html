@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promise, attribute or event: which comes first? — AudioContext async state transitions — Chrome 159</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../ac.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v159/audiocontext-async-state-transitions/">&larr; AudioContext async state transitions</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v159 · web audio · track b · experiment</p>
+    <h1>Promise, attribute or event: which comes first?</h1>
+    <p class="lede">Each run constructs a context, then suspends, resumes and closes it, and writes every observation to a ledger with a timestamp: the state on the line after each call, when each promise settles, and each <code>statechange</code> with the state read inside the handler. Run it spaced out, then back to back, and compare.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Behind a flag.</strong> Turn on <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=AudioContextAsyncStateTransitions</code>.
+    <span class="support-line" id="support-line">Run a sequence to see which behaviour this browser has.</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: the ledger</h2>
+    <fieldset class="choice">
+      <legend>Sequence</legend>
+      <label><input type="radio" name="mode" value="spaced" checked> spaced: await each call, then 150 ms</label>
+      <label><input type="radio" name="mode" value="burst"> back to back: suspend, resume, suspend, close in one task</label>
+    </fieldset>
+    <div class="controls">
+      <button type="button" id="run">Run the sequence</button>
+      <button type="button" id="copy" class="secondary" disabled>Copy the ledger as text</button>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Ledger">
+      <table class="ledger">
+        <thead><tr><th scope="col">t (ms)</th><th scope="col">Observation</th><th scope="col">state read</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="3">Press Run the sequence.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Nothing run yet.</div>
+  </section>
+
+  <details class="show-code" data-code-label="ledger recorder">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p>The spec gives an order for each transition. For <code>suspend()</code>, one task resolves the promise and sets <code>state</code>, and a later task fires <code>statechange</code>. So a <code>.then()</code> on the promise already sees <code>"suspended"</code>, and the event arrives after it. For the constructor and <code>resume()</code>, the same task sets <code>state</code> to <code>"running"</code> and fires the event.</p>
+    <p>The event object carries no state. A handler that reads <code>ctx.state</code> gets the state at the time it runs, not the state the event was fired for. In the back-to-back run, several transitions are queued before any handler runs, so handlers can read a later state, and the ledger shows it.</p>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks">
+      <summary>Check the spec's order for suspend()</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <caption>Expected values follow the Web Audio spec</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Open to run&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <ul id="findings">
+      <li>2026-12-10, headless Linux, Chrome for Testing 161.0.8211.0, spaced run: the <code>suspend()</code> promise settled before its <code>statechange</code> with the flag on and off, and a <code>.then()</code> read <code>"suspended"</code> in both. Only the next-line reads differed: flag on, <code>"suspended"</code> after the constructor and <code>"running"</code> after <code>suspend()</code>; flag off, the reverse.</li>
+      <li>Without the flag, the constructor's <code>"running"</code> event arrived about 12 ms later, after <code>suspend()</code> had already flipped the attribute, so its handler read <code>"suspended"</code>: two handlers in a row reported <code>"suspended"</code> for one suspend. With the flag, the constructor's event fired first and read <code>"running"</code>.</li>
+      <li>Back to back (suspend, resume, suspend, close in one task): with the flag, all three pending <code>suspend()</code>/<code>resume()</code> promises rejected with <code>InvalidStateError</code> once <code>close()</code> won, and one <code>statechange</code> fired. Without the flag, both <code>suspend()</code> promises resolved, the <code>resume()</code> promise rejected, and three <code>statechange</code> handlers all read <code>"closed"</code>.</li>
+      <li>Not verified: Firefox and Safari, and real audio hardware, where the device start takes longer than the fake output in this container.</li>
+    </ul>
+    <h3>see also</h3>
+    <ul>
+      <li><a href="../start/">Read the state you just changed</a></li>
+      <li><a href="../rapid-toggle/">Fifty suspend() and resume() calls in one task</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../ac-lab.js"></script>
+<script>
+  const rowsEl = document.getElementById("rows");
+  const readout = document.getElementById("readout");
+  let lines = [];
+
+  // --- demo ---
+  function makeLedger() {
+    const t0 = performance.now();
+    const log = [];
+    const note = (what, state) => log.push({ t: performance.now() - t0, what, state });
+    return { log, note };
+  }
+
+  async function runSequence(mode) {
+    const { log, note } = makeLedger();
+    const ctx = new AudioContext();
+    note("new AudioContext() returned", ctx.state);
+    let n = 0;
+    ctx.addEventListener("statechange", () => note("statechange #" + ++n + " handler", ctx.state));
+    await window.acLab.waitFor(ctx, "running", 2000);
+    note("waited for running", ctx.state);
+
+    const call = (name) => {
+      const p = ctx[name]();
+      note(name + "() returned", ctx.state);
+      return p.then(() => note(name + "() promise resolved", ctx.state),
+                    (e) => note(name + "() promise rejected: " + e.name, ctx.state));
+    };
+
+    if (mode === "spaced") {
+      for (const name of ["suspend", "resume", "suspend", "close"]) {
+        await call(name);
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    } else {
+      // No awaits between calls: every transition is queued before any handler runs.
+      await Promise.all(["suspend", "resume", "suspend", "close"].map(call));
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    note("done", ctx.state);
+    return log;
+  }
+  // --- /demo ---
+
+  function render(log) {
+    rowsEl.replaceChildren();
+    lines = [];
+    for (const e of log) {
+      const tr = document.createElement("tr");
+      for (const [v, cls] of [[e.t.toFixed(1), ""], [e.what, ""], [e.state, "state"]]) {
+        const td = document.createElement("td");
+        td.textContent = v;
+        if (cls) td.className = cls;
+        tr.append(td);
+      }
+      rowsEl.append(tr);
+      lines.push(e.t.toFixed(1).padStart(8) + " ms  " + e.what + " -> " + e.state);
+    }
+  }
+
+  document.getElementById("run").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    const mode = document.querySelector("input[name=mode]:checked").value;
+    readout.textContent = "Running the " + mode + " sequence…";
+    try {
+      const log = await runSequence(mode);
+      render(log);
+      const ctorRead = log[0].state;
+      const susp = log.find((e) => e.what === "suspend() returned");
+      const events = log.filter((e) => e.what.startsWith("statechange")).length;
+      const mode2 = ctorRead === "suspended" && susp.state === "running" ? "async" : ctorRead === "running" && susp.state === "suspended" ? "sync" : "mixed";
+      document.getElementById("support-line").textContent = "This browser: " + (mode2 === "async" ? "asynchronous (spec) transitions." : mode2 === "sync" ? "synchronous (legacy Chrome) transitions." : "a mix of the two.");
+      window.acLab.report({ mode: mode2, afterCtor: ctorRead, afterSuspendCall: susp.state, source: "ledger" });
+      readout.textContent = mode + " run: " + log.length + " observations, " + events + " statechange events, final state " + log.at(-1).state + ".";
+      window.showcaseTelemetry?.assert("ac-ledger-closed", log.at(-1).state === "closed", { mode, events });
+      document.getElementById("copy").disabled = false;
+    } catch (err) {
+      readout.textContent = "Run failed: " + err.message;
+    }
+    ev.target.disabled = false;
+  });
+
+  document.getElementById("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      readout.textContent = "Copied " + lines.length + " lines.";
+    } catch (err) {
+      readout.textContent = "Clipboard refused (" + err.name + "); select the table instead.";
+    }
+  });
+
+  document.querySelector("details.live-checks").addEventListener("toggle", async (e) => {
+    if (!e.target.open) return;
+    const ctx = new AudioContext();
+    const order = [];
+    try {
+      await window.acLab.waitFor(ctx, "running", 2000);
+    } catch (err) {
+      window.acLab.renderChecks("checks-body", [{ check: "context starts", expected: "running", measured: err.message, pass: false }]);
+      return;
+    }
+    let inThen = "";
+    ctx.addEventListener("statechange", () => order.push("event"), { once: true });
+    await ctx.suspend().then(() => { order.push("promise"); inThen = ctx.state; });
+    await new Promise((r) => setTimeout(r, 50));
+    await ctx.close();
+    window.acLab.renderChecks("checks-body", [
+      { check: "suspend() promise settles before its statechange", expected: "promise, event", measured: order.join(", "), pass: order.join() === "promise,event" },
+      { check: "state read inside .then() of suspend()", expected: "suspended", measured: inThen, pass: inThen === "suspended" },
+    ]);
+  });
+</script>
+</body>
+</html>

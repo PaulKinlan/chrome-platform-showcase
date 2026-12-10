@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fifty suspend() and resume() calls in one task — AudioContext async state transitions — Chrome 159</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../ac.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v159/audiocontext-async-state-transitions/">&larr; AudioContext async state transitions</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v159 · web audio · track b · stress</p>
+    <h1>Fifty suspend() and resume() calls in one task</h1>
+    <p class="lede">A mute toggle that someone taps fast, or two parts of an app that both manage audio, can call <code>suspend()</code> and <code>resume()</code> many times before any of them finishes. This page fires N alternating calls in one task on a running context and records what the next-line reads said, in what order the promises resolved, how many <code>statechange</code> events fired, and where the context ended up.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Behind a flag.</strong> Turn on <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=AudioContextAsyncStateTransitions</code>, then run again and compare.
+    <span class="support-line" id="support-line">Run the burst to see which behaviour this browser has.</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: the burst</h2>
+    <p><strong>Question:</strong> after N alternating calls in one task, does the context settle in the state the last call asked for, do the promises resolve in call order, and does each call produce a <code>statechange</code>?</p>
+    <div class="controls">
+      <label class="num-field" for="n">calls (2 to 1000)<input id="n" type="number" min="2" max="1000" step="1" value="50" inputmode="numeric"></label>
+      <button type="button" id="run">Fire the burst</button>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Burst results">
+      <table class="checks-table">
+        <thead><tr><th scope="col">Measure</th><th scope="col">Value</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="2">Press Fire the burst.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Nothing run yet.</div>
+  </section>
+
+  <details class="show-code" data-code-label="burst of suspend() and resume()">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p>Each call queues a control message for the rendering thread; the spec does not merge them. Under the spec, <code>suspend()</code> leaves the attribute alone until the rendering thread replies, so every next-line read in a burst that starts on a running context reads <code>"running"</code>. Legacy Chrome flips the attribute to <code>"suspended"</code> on each <code>suspend()</code>, so the next-line reads alternate. The spec sets the attribute and fires <code>statechange</code> in a task per transition, so a burst can produce many events whose handlers all read the same, final state. Count events if you like, but read the state from <code>ctx.state</code>, and never <code>Promise.all()</code> a set of <code>resume()</code> calls without a timeout: a <code>resume()</code> promise only settles when the context actually runs.</p>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks">
+      <summary>Run a 20-call burst and check the outcome</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <caption>A burst that ends on resume() should leave the context running</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Open to run&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <ul id="findings">
+      <li>2026-12-10, headless Linux, Chrome for Testing 158.0.8127.88 and 161.0.8211.0 without the flag: the promises did not resolve in call order. Every <code>suspend()</code> promise resolved first, then every <code>resume()</code> promise (for N = 10: 0, 2, 4, 6, 8, 1, 3, 5, 7, 9). Only two <code>statechange</code> events fired, whatever N was.</li>
+      <li>Same builds without the flag, with an odd N (the burst ends on <code>suspend()</code>): the context ended <code>"suspended"</code> and every <code>resume()</code> promise was still pending 3 seconds later. For N = 51 that is 25 promises that a <code>Promise.all()</code> would wait on forever, until something resumes the context.</li>
+      <li>161.0.8211.0 with <code>--enable-blink-features=AudioContextAsyncStateTransitions</code>: every promise resolved, in call order, the final state matched the last call, and one <code>statechange</code> fired per call (50 events for N = 50), each handler reading the final state.</li>
+      <li>Not verified: Firefox and Safari, and real audio hardware, where each transition takes longer and more calls may queue.</li>
+    </ul>
+    <h3>see also</h3>
+    <ul>
+      <li><a href="../transition-ledger/">Promise, attribute or event: which comes first?</a></li>
+      <li><a href="../offscreen-autosuspend/">Suspend the graph when it scrolls out of rendering</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../ac-lab.js"></script>
+<script>
+  const rowsEl = document.getElementById("rows");
+  const readout = document.getElementById("readout");
+
+  // --- demo ---
+  async function burst(n) {
+    const ctx = new AudioContext();
+    await window.acLab.waitFor(ctx, "running", 2000);
+    let events = 0;
+    const eventStates = [];
+    ctx.addEventListener("statechange", () => { events++; eventStates.push(ctx.state); });
+
+    const nextLine = [];
+    const settled = [];
+    const promises = [];
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      const name = i % 2 === 0 ? "suspend" : "resume";
+      const p = ctx[name]();
+      nextLine.push(ctx.state);
+      promises.push(p.then(() => settled.push(i), () => settled.push("x" + i)));
+    }
+    // Some promises may never settle (see Findings), so stop waiting after 3 s.
+    const all = Promise.all(promises).then(() => performance.now() - t0);
+    const allSettledMs = await Promise.race([all, new Promise((r) => setTimeout(() => r(null), 3000))]);
+    await new Promise((r) => setTimeout(r, 200)); // let queued statechange events arrive
+    const result = {
+      n,
+      lastCall: n % 2 === 1 ? "suspend" : "resume",
+      finalState: ctx.state,
+      nextLineReads: [...new Set(nextLine)].join(" / "),
+      inOrder: settled.length === n && settled.every((v, i) => v === i),
+      pending: n - settled.length,
+      firstSettled: settled.slice(0, 8).join(", ") + (settled.length > 8 ? ", …" : ""),
+      rejected: settled.filter((v) => typeof v === "string").length,
+      events,
+      eventStates: eventStates.join(", ") || "none",
+      allSettledMs,
+    };
+    await ctx.close();
+    return result;
+  }
+  // --- /demo ---
+
+  function render(r) {
+    rowsEl.replaceChildren();
+    const rows = [
+      ["calls fired", r.n + " (last one: " + r.lastCall + "())"],
+      ["final state", r.finalState],
+      ["distinct next-line reads", r.nextLineReads],
+      ["promises resolved in call order", r.inOrder ? "yes" : "no (first to settle: calls " + r.firstSettled + ")"],
+      ["promises still pending after 3 s", String(r.pending)],
+      ["promises rejected", String(r.rejected)],
+      ["statechange events", r.events + " (" + r.eventStates + ")"],
+      ["time until every promise settled", r.allSettledMs === null ? "never, within 3 s" : r.allSettledMs.toFixed(1) + " ms"],
+    ];
+    for (const [k, v] of rows) {
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      th.scope = "row";
+      th.textContent = k;
+      const td = document.createElement("td");
+      td.textContent = v;
+      tr.append(th, td);
+      rowsEl.append(tr);
+    }
+  }
+
+  document.getElementById("run").addEventListener("click", async (e) => {
+    const input = document.getElementById("n");
+    const n = Math.min(1000, Math.max(2, Math.round(Number(input.value) || 50)));
+    input.value = n;
+    e.target.disabled = true;
+    readout.textContent = "Firing " + n + " calls…";
+    try {
+      const r = await burst(n);
+      render(r);
+      const expected = r.lastCall === "suspend" ? "suspended" : "running";
+      document.getElementById("support-line").textContent = "This browser: next-line reads during the burst were " + r.nextLineReads + (r.nextLineReads === "running" ? " (spec behaviour)." : " (legacy synchronous suspend()).");
+      readout.textContent = "Done: final state " + r.finalState + (r.finalState === expected ? ", which matches the last call." : ", but the last call asked for " + expected + ".");
+      window.showcaseTelemetry?.assert("ac-burst-final-state", r.finalState === expected, { n, final: r.finalState, events: r.events, pending: r.pending });
+    } catch (err) {
+      readout.textContent = "Burst failed: " + err.message;
+    }
+    e.target.disabled = false;
+  });
+
+  document.querySelector("details.live-checks").addEventListener("toggle", async (e) => {
+    if (!e.target.open) return;
+    try {
+      const r = await burst(20);
+      window.acLab.renderChecks("checks-body", [
+        { check: "final state after 20 calls ending on resume()", expected: "running", measured: r.finalState, pass: r.finalState === "running" },
+        { check: "promises resolve in call order", expected: "yes", measured: r.inOrder ? "yes" : "no", pass: r.inOrder },
+        { check: "no promise rejects", expected: "0", measured: String(r.rejected), pass: r.rejected === 0 },
+        { check: "no promise left pending", expected: "0", measured: String(r.pending), pass: r.pending === 0 },
+        { check: "next-line reads during the burst (spec)", expected: "running", measured: r.nextLineReads, pass: r.nextLineReads === "running" },
+      ]);
+    } catch (err) {
+      window.acLab.renderChecks("checks-body", [{ check: "burst runs", expected: "runs", measured: err.message, pass: false }]);
+    }
+  });
+</script>
+</body>
+</html>

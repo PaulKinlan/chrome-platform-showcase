@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AudioContext async state transitions — Chrome 159 — chrome platform showcase</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="./ac.css">
+</head>
+<body>
+<!--
+RESEARCH RECORD (daily build routine, 2026-12-10)
+Feature id: 5121097476472832 · listing name "AudioContext async state transitions" · listed only in milestone 159
+  ("In developer trial (Behind a flag)"). Blink>WebAudio · bug crbug.com/40140417.
+Spec: https://webaudio.github.io/web-audio-api/#AudioContext (constructor: control thread state starts "suspended"; the
+  "start processing" control message queues a media element task that sets state "running" and fires statechange).
+  suspend(): control thread state becomes suspended at once, but the state attribute changes on the rendering-thread
+  reply: queue a task that resolves the promise, then sets state "suspended", then queues another task to fire
+  statechange. resume() and close() were already asynchronous in Chrome.
+Sample: Igalia's test page https://blogs.igalia.com/blee/codecamp/audio_context_state_transition_test/ (suspend,
+  resume, suspend->resume and suspend->resume->suspend sequences with a timestamped log).
+Flag: runtime_enabled_features.json5 `AudioContextAsyncStateTransitions`, status "experimental" on main (read 2026-12-10).
+Ground truth in this container, 2026-12-10 (headless Linux, CfT 158.0.8127.88, 160.0.8195.19, 161.0.8211.0, autoplay
+  allowed): unflagged, new AudioContext() reads "running" and state reads "suspended" right after suspend() on all
+  three. With --enable-blink-features=AudioContextAsyncStateTransitions (works on 158 too) the constructor reads
+  "suspended" (then "running" ~1 task later) and state reads "running" right after suspend(). resume() reads
+  "suspended" right after the call either way. close() reads "closed" synchronously either way.
+Use-case portfolio:
+  1. starter      -> start (construct and suspend inside a click, read state three ways)
+  2. experiment   -> transition-ledger (who comes first: the promise, the state attribute or statechange)
+  3. migration    -> unlock-button (the "tap to enable sound" check that breaks, and the event-driven fix)
+  4. stress       -> rapid-toggle (dozens of suspend()/resume() calls in one task: final state and event count)
+  5. composition  -> offscreen-autosuspend (content-visibility:auto + contentvisibilityautostatechange suspend a
+                     playing graph; the badge is driven only by statechange)
+Not applicable: a server angle (in-page API only); OfflineAudioContext (its state is driven by startRendering(), not
+  by this change).
+-->
+<main>
+  <p class="crumbs"><a href="/v159/">&larr; Chrome 159</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v159 · web audio · spec alignment</p>
+    <h1>AudioContext async state transitions</h1>
+    <p class="lede">The Web Audio spec says <code>AudioContext.state</code> changes asynchronously: a new context reads <code>"suspended"</code> until the audio device has started, and a running context still reads <code>"running"</code> right after <code>suspend()</code>. Firefox and Safari do this. Chrome changes the state synchronously in the constructor and in <code>suspend()</code>. This change makes Chrome match the spec, which breaks code that reads <code>state</code> on the line after it changes it.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Behind a flag (runtime flag <code>AudioContextAsyncStateTransitions</code>, experimental on Chromium main, 2026-12-10).</strong> Turn on <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=AudioContextAsyncStateTransitions</code>. The flag already works in Chrome 158.
+    <span class="support-line" id="support-line">The probe needs a click, because autoplay rules keep a context suspended until the page has user activation.</span>
+  </div>
+  <div class="controls"><button type="button" id="probe">Probe this browser</button></div>
+
+  <section><h2>concepts</h2><ol class="demo-list">
+    <li class="demo-card">
+      <h3><a href="./start/">Read the state you just changed</a></h3>
+      <p>Track A starter: construct a context and call <code>suspend()</code> inside a click, then read <code>state</code> on the next line, after the promise, and in <code>statechange</code>. The table shows which of those reads changed in your browser.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./transition-ledger/">Promise, attribute or event: which comes first?</a></h3>
+      <p>A timestamped ledger of every observation for construct, suspend, resume and close, run spaced out or back to back. Back to back, a <code>statechange</code> handler can read a state the event was not fired for.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./unlock-button/">The "tap to enable sound" check</a></h3>
+      <p>Migration: two copies of the same audio player, one deciding whether to show its unlock banner from a synchronous <code>state</code> read, one from <code>statechange</code>. With async transitions the first one shows the banner even though the sound plays.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./rapid-toggle/">Fifty suspend() and resume() calls in one task</a></h3>
+      <p>Stress test: fire alternating calls without awaiting. Does the context settle in the state of the last call, in what order do the promises resolve, and how many <code>statechange</code> events fire?</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./offscreen-autosuspend/">Suspend the graph when it scrolls out of rendering</a></h3>
+      <p>Composition with <code>content-visibility: auto</code>: a playing synth and its analyser canvas suspend when the browser skips their rendering and resume when it comes back. The status badge only listens to <code>statechange</code>, so it never lies under either behaviour.</p>
+    </li>
+  </ol></section>
+
+  <section id="why"><h2>why it shipped</h2>
+    <p>The spec separates the control thread, where your script runs, from the rendering thread that talks to the audio device. A context cannot be running before the device has started, and it is not suspended until the rendering thread has stopped pulling audio. Firefox and Safari report the state that way. Chrome reported the requested state at once, so the same page logged different sequences in different browsers. Code written against Chrome, for example an "is the sound on?" check right after <code>new AudioContext()</code>, gave a different answer elsewhere. Matching the spec moves that difference into Chrome, so ChromeStatus lists it as a developer trial behind a flag first.</p>
+  </section>
+
+  <section><h2>references</h2><ul>
+    <li><a href="https://chromestatus.com/feature/5121097476472832" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+    <li><a href="https://webaudio.github.io/web-audio-api/#AudioContext" target="_blank" rel="noopener">Spec: Web Audio API, the AudioContext interface</a></li>
+    <li><a href="https://webaudio.github.io/web-audio-api/#dom-audiocontext-suspend" target="_blank" rel="noopener">Spec: AudioContext.suspend()</a></li>
+    <li><a href="https://blogs.igalia.com/blee/codecamp/audio_context_state_transition_test/" target="_blank" rel="noopener">Sample: Igalia's AudioContext state transition test page</a></li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state" target="_blank" rel="noopener">MDN: BaseAudioContext.state</a></li>
+    <li><a href="https://developer.chrome.com/blog/autoplay" target="_blank" rel="noopener">Chrome autoplay policy (why a context starts suspended without a click)</a></li>
+    <li><a href="https://issues.chromium.org/issues/40140417" target="_blank" rel="noopener">Chromium bug 40140417</a></li>
+  </ul></section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="./ac-lab.js"></script>
+</body>
+</html>
