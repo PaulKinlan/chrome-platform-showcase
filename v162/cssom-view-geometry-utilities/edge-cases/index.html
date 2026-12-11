@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Where the geometry runs out — CSSOM View geometry utilities — Chrome 162</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../gu.css">
+  <style>
+    #fixtures { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-3); padding: var(--space-3); background: var(--bg-ivory); color: var(--text-black); border: 2px solid var(--border-black); font-family: var(--font-mono); font-size: 0.75rem; }
+    #fixtures > * { min-width: 0; }
+    .fx { border: 2px solid var(--border-black); padding: var(--space-2); background: var(--bg-paper); }
+    #fx-none { display: none; }
+    #fx-contents { display: contents; }
+    #fx-zoom { zoom: 2; inline-size: 50px; block-size: 20px; padding: 0; border-width: 0; background: var(--bg-stone); }
+    #fx-scroller { overflow: auto; block-size: 4rem; }
+    #fx-scroller .tall { block-size: 12rem; padding-top: 1.5rem; }
+    #fx-pseudo::before { content: "before"; display: inline-block; margin-inline-end: 0.5rem; padding: 0 0.25rem; border: 1px solid var(--border-black); }
+    #fx-frame, #fx-sandbox { inline-size: 100%; block-size: 4rem; border: 2px dashed var(--border-black); }
+    .matrix td.info { color: var(--accent-blue); font-weight: 700; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v162/cssom-view-geometry-utilities/">&larr; CSSOM View geometry utilities</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v162 · dom · track b · stress</p>
+    <h1>Where the geometry runs out</h1>
+    <p class="lede">Each row below calls the real method on a real fixture and prints what it returned or threw. The expected column comes from the spec text and from Chromium's <code>geometry_utils.cc</code>. Rows that the spec leaves open are marked "recorded" rather than pass or fail.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Flag:</strong> <code>--enable-blink-features=GeometryUtils</code> or <code>chrome://flags/#enable-experimental-web-platform-features</code> (experimental on Chromium main, 2026-12-11).
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: run the matrix</h2>
+    <p><strong>Question:</strong> what do the four methods do when a node has no box, sits in another document or a shadow tree, is zoomed or scrolled, or is a pseudo-element, and does an invalid option fail loudly?</p>
+    <div class="controls">
+      <button type="button" id="run">Run the matrix again</button>
+      <button type="button" id="scroll-fx" class="secondary">Scroll the fixture scroller by 30px</button>
+    </div>
+    <div id="fixtures" aria-label="Fixtures the matrix measures">
+      <div class="fx" id="fx-block">block</div>
+      <div class="fx" id="fx-none">display:none</div>
+      <div id="fx-contents"><span class="fx">display:contents child</span></div>
+      <div class="fx" id="fx-zoom" title="zoom: 2, 50 x 20 px"></div>
+      <div class="fx" id="fx-scroller" tabindex="0" role="region" aria-label="Fixture scroller"><div class="tall"><span id="fx-in-scroller">inside the scroller</span></div></div>
+      <div class="fx" id="fx-pseudo">has ::before</div>
+      <div class="fx" id="fx-host">shadow host</div>
+      <iframe id="fx-frame" title="Same-origin fixture frame" srcdoc="<!doctype html><html lang=en><body style='margin:0;padding:8px'><span id=inner style='display:inline-block;padding:4px'>framed</span></body></html>"></iframe>
+      <iframe id="fx-sandbox" title="Sandboxed opaque-origin fixture frame" sandbox="" srcdoc="<!doctype html><p>opaque origin</p>"></iframe>
+    </div>
+    <div class="matrix-wrap" tabindex="0" role="region" aria-label="Edge case results">
+      <table class="matrix">
+        <caption class="visually-hidden">Edge case results</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">Call</th><th scope="col">Expected</th><th scope="col">Returned or thrown here</th><th scope="col">Result</th></tr></thead>
+        <tbody id="matrix-body"><tr><td colspan="5">Running&hellip;</td></tr></tbody>
+      </table>
+    </div>
+    <p class="readout" id="readout" role="status" aria-live="polite">Running the matrix&hellip;</p>
+  </section>
+
+  <details class="show-code" data-code-label="the matrix rows" data-code-target="#demo-js">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ul>
+      <li><strong>No box:</strong> the spec says <code>getBoxQuads()</code> returns one quad per box fragment, so a node with no box returns an empty array. The <code>convert*</code> methods cannot map through a missing box and Chromium throws <code>NotFoundError</code>: "Cannot convert coordinates because the source or target node has no associated box."</li>
+      <li><strong>Documents:</strong> conversions walk up through container documents. A node in a same-origin iframe converts into the parent. A cross-origin hop throws <code>SecurityError</code>, but a page cannot get a node from a cross-origin frame in the first place: <code>contentDocument</code> is <code>null</code>.</li>
+      <li><strong>Shadow trees:</strong> nodes in a shadow tree are ordinary <code>GeometryNode</code>s; <code>relativeTo</code> can be the host.</li>
+      <li><strong>Pseudo-elements:</strong> <code>element.pseudo("::before")</code> returns a <code>CSSPseudoElement</code>, which is a valid <code>from</code> for conversions. This page does not call <code>getBoxQuads()</code> on it: see Findings.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <ul>
+      <li>2026-12-11, headless Linux, Chrome for Testing 161.0.8213.0 and 158.0.8127.88 with <code>--enable-blink-features=GeometryUtils</code>: every row with an expected value matched. <code>display:none</code>, <code>display:contents</code> and detached elements return <code>[]</code>; using them as <code>from</code> throws <code>NotFoundError</code>; <code>box: "outline"</code> throws <code>TypeError</code>.</li>
+      <li><strong>Renderer crash:</strong> on 161.0.8213.0 and 158.0.8127.88 with only <code>GeometryUtils</code> enabled, <code>el.pseudo("::before").getBoxQuads()</code> crashed the renderer ("Target crashed"), even though <code>"getBoxQuads" in pseudo</code> is <code>true</code>. With <code>--enable-experimental-web-platform-features</code> (which also turns on <code>GeometryUtilsForCSSPseudoElement</code>) it returned the <code>::before</code> box. <code>document.convertPointFromNode(p, pseudo)</code> worked in both configurations. Not reported to crbug from this routine.</li>
+      <li><code>zoom: 2</code> on a 50px-wide element: the quad bounds matched <code>getBoundingClientRect()</code> (100px wide). Converting its bottom-right corner into the element gave <code>(100, 40)</code>, the zoomed size, not <code>(50, 20)</code>, although <code>geometry_utils.cc</code> divides by the target's zoom. The row is marked "recorded" because the spec does not say which unit to use.</li>
+      <li>Not verified: a real cross-origin <code>SecurityError</code> (unreachable from page script), multi-column fragments, chrome-devtools-mcp.</li>
+    </ul>
+    <h3>see also</h3>
+    <ul>
+      <li><a href="../start/">Four corners of a turned card</a></li>
+      <li><a href="../line-fragments/">One quad per line</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../gu-lab.js"></script>
+<script id="demo-js">
+  const $ = (id) => document.getElementById(id);
+  const { guLab } = window;
+  const n = guLab.n;
+  const host = $("fx-host");
+  if (!host.shadowRoot) {
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<slot></slot> <b id="shadow-inner" style="display:inline-block;padding:2px 4px;border:1px solid">in shadow</b>';
+  }
+
+  // Each case returns { got, pass } where pass is true, false or null ("recorded": the spec leaves it open).
+  function attempt(fn) {
+    try {
+      return { value: fn() };
+    } catch (e) {
+      return { error: e.name };
+    }
+  }
+  const quadsText = (qs) => Array.isArray(qs) ? qs.length + " quad(s)" : String(qs);
+  const near = (a, b) => Math.abs(a - b) < 0.75;
+
+  // --- demo ---
+  const cases = [
+    { name: "display:none", call: "el.getBoxQuads()", expected: "[] (no box, no fragments)", run() {
+      const r = attempt(() => $("fx-none").getBoxQuads());
+      return { got: r.error || quadsText(r.value), pass: !r.error && r.value.length === 0 };
+    } },
+    { name: "display:none as from", call: "document.convertPointFromNode(p, el)", expected: "NotFoundError", run() {
+      const r = attempt(() => document.convertPointFromNode({ x: 0, y: 0 }, $("fx-none")));
+      return { got: r.error || "returned a point", pass: r.error === "NotFoundError" };
+    } },
+    { name: "display:contents", call: "el.getBoxQuads()", expected: "[] (its children have boxes, it has none)", run() {
+      const r = attempt(() => $("fx-contents").getBoxQuads());
+      return { got: r.error || quadsText(r.value), pass: !r.error && r.value.length === 0 };
+    } },
+    { name: "detached element", call: "document.createElement('div').getBoxQuads()", expected: "[]", run() {
+      const r = attempt(() => document.createElement("div").getBoxQuads());
+      return { got: r.error || quadsText(r.value), pass: !r.error && r.value.length === 0 };
+    } },
+    { name: "detached as from", call: "document.convertRectFromNode(rect, detached)", expected: "NotFoundError", run() {
+      const r = attempt(() => document.convertRectFromNode(new DOMRect(0, 0, 1, 1), document.createElement("div")));
+      return { got: r.error || "returned a quad", pass: r.error === "NotFoundError" };
+    } },
+    { name: "invalid box", call: "el.getBoxQuads({ box: 'outline' })", expected: "TypeError (not a CSSBoxType)", run() {
+      const r = attempt(() => $("fx-block").getBoxQuads({ box: "outline" }));
+      return { got: r.error || quadsText(r.value), pass: r.error === "TypeError" };
+    } },
+    { name: "relativeTo with no box", call: "el.getBoxQuads({ relativeTo: hidden })", expected: "NotFoundError", run() {
+      const r = attempt(() => $("fx-block").getBoxQuads({ relativeTo: $("fx-none") }));
+      return { got: r.error || quadsText(r.value), pass: r.error === "NotFoundError" };
+    } },
+    { name: "Document", call: "document.getBoxQuads()", expected: "1 quad (the layout view)", run() {
+      const r = attempt(() => document.getBoxQuads());
+      return { got: r.error || quadsText(r.value), pass: !r.error && r.value.length === 1 };
+    } },
+    { name: "plain DOMQuadInit", call: "el.convertQuadFromNode({p1..p4}, document)", expected: "a DOMQuad", run() {
+      const r = attempt(() => $("fx-block").convertQuadFromNode({ p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 }, p3: { x: 1, y: 1 }, p4: { x: 0, y: 1 } }, document));
+      return { got: r.error || r.value.constructor.name + " p1 " + guLab.fmtPoint(r.value.p1), pass: !r.error && r.value instanceof DOMQuad };
+    } },
+    { name: "zoom: 2, bounds", call: "el.getBoxQuads()[0].getBounds()", expected: "same as getBoundingClientRect()", run() {
+      const el = $("fx-zoom");
+      const r = attempt(() => el.getBoxQuads()[0].getBounds());
+      const b = el.getBoundingClientRect();
+      return { got: r.error || n(r.value.width) + " x " + n(r.value.height) + " vs " + n(b.width) + " x " + n(b.height), pass: !r.error && near(r.value.width, b.width) && near(r.value.height, b.height) };
+    } },
+    { name: "zoom: 2, local units", call: "el.convertPointFromNode(bottomRight, document)", expected: "spec does not say; 50 x 20 in CSS px, 100 x 40 in zoomed px", run() {
+      const el = $("fx-zoom");
+      const b = el.getBoundingClientRect();
+      const r = attempt(() => el.convertPointFromNode({ x: b.right, y: b.bottom }, document));
+      return { got: r.error || guLab.fmtPoint(r.value), pass: null };
+    } },
+    { name: "relativeTo a scroller", call: "inner.getBoxQuads({ relativeTo: scroller })", expected: "same as the getBoundingClientRect() difference; falls as scrollTop grows", run() {
+      const sc = $("fx-scroller");
+      const inner = $("fx-in-scroller");
+      const r = attempt(() => inner.getBoxQuads({ relativeTo: sc })[0].p1.y);
+      const expected = inner.getBoundingClientRect().top - sc.getBoundingClientRect().top; // from the scroller's border edge, after scrolling
+      return { got: r.error || "y " + n(r.value) + " vs " + n(expected) + " at scrollTop " + sc.scrollTop, pass: !r.error && near(r.value, expected) };
+    } },
+    { name: "same-origin iframe", call: "document.convertPointFromNode(p, innerSpan)", expected: "iframe offset + inner offset", run() {
+      const frame = $("fx-frame");
+      const inner = frame.contentDocument?.getElementById("inner");
+      if (!inner) return { got: "frame not loaded yet", pass: null };
+      const r = attempt(() => document.convertPointFromNode({ x: 0, y: 0 }, inner));
+      const f = frame.getBoundingClientRect(), i = inner.getBoundingClientRect();
+      const ex = f.left + frame.clientLeft + i.left, ey = f.top + frame.clientTop + i.top;
+      return { got: r.error || guLab.fmtPoint(r.value) + " vs (" + n(ex) + ", " + n(ey) + ")", pass: !r.error && near(r.value.x, ex) && near(r.value.y, ey) };
+    } },
+    { name: "sandboxed iframe", call: "frame.contentDocument", expected: "null: no node to convert from", run() {
+      const d = $("fx-sandbox").contentDocument;
+      return { got: d === null ? "null" : "a Document", pass: d === null };
+    } },
+    { name: "shadow tree", call: "inner.getBoxQuads({ relativeTo: host })", expected: "inner rect minus host rect", run() {
+      const inner = host.shadowRoot.getElementById("shadow-inner");
+      const r = attempt(() => inner.getBoxQuads({ relativeTo: host })[0].p1);
+      const a = inner.getBoundingClientRect(), b = host.getBoundingClientRect();
+      return { got: r.error || guLab.fmtPoint(r.value) + " vs (" + n(a.left - b.left) + ", " + n(a.top - b.top) + ")", pass: !r.error && near(r.value.x, a.left - b.left) && near(r.value.y, a.top - b.top) };
+    } },
+    { name: "::before as from", call: "document.convertPointFromNode(p, el.pseudo('::before'))", expected: "a point at the ::before box", run() {
+      const el = $("fx-pseudo");
+      if (typeof el.pseudo !== "function") return { got: "Element.pseudo() is not available", pass: null };
+      const ps = el.pseudo("::before");
+      const r = attempt(() => document.convertPointFromNode({ x: 0, y: 0 }, ps));
+      const box = el.getBoundingClientRect();
+      return { got: r.error || guLab.fmtPoint(r.value) + ", element at (" + n(box.left) + ", " + n(box.top) + ")", pass: !r.error && r.value.x >= box.left && r.value.y >= box.top };
+    } },
+  ];
+  // --- /demo ---
+
+  function runMatrix() {
+    const body = $("matrix-body");
+    body.replaceChildren();
+    let passed = 0, failed = 0, recorded = 0;
+    for (const c of cases) {
+      const res = guLab.supported ? c.run() : { got: "not run: GeometryUtils is off", pass: false };
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      th.scope = "row";
+      th.textContent = c.name;
+      tr.append(th);
+      for (const v of [c.call, c.expected, res.got]) {
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.append(td);
+      }
+      const td = document.createElement("td");
+      td.className = res.pass === null ? "info" : res.pass ? "ok" : "err";
+      td.textContent = res.pass === null ? "recorded" : res.pass ? "pass" : "fail";
+      tr.append(td);
+      body.append(tr);
+      if (res.pass === null) recorded++;
+      else if (res.pass) passed++;
+      else failed++;
+    }
+    $("readout").textContent = guLab.supported
+      ? passed + " pass, " + failed + " fail, " + recorded + " recorded, of " + cases.length + " cases."
+      : "GeometryUtils is not available in this browser, so no case ran. Turn on the flag above.";
+    return { passed, failed, recorded };
+  }
+
+  $("run").addEventListener("click", runMatrix);
+  $("scroll-fx").addEventListener("click", () => {
+    $("fx-scroller").scrollTop += 30;
+    runMatrix();
+  });
+  $("fx-frame").addEventListener("load", runMatrix);
+  const first = runMatrix();
+  if (guLab.supported) {
+    window.showcaseTelemetry?.assert("gu-edge-matrix-no-fail", first.failed === 0, first);
+  } else {
+    window.showcaseTelemetry?.assert("gu-edge-fallback-labelled", /not available/.test($("readout").textContent), { state: guLab.result.state });
+  }
+</script>
+</body>
+</html>

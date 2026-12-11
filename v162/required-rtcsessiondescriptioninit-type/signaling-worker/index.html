@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A signaling worker that drops the type — Required RTCSessionDescriptionInit.type — Chrome 162</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../sd.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v162/required-rtcsessiondescriptioninit-type/">&larr; Required RTCSessionDescriptionInit.type</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v162 · webrtc · track b · composition</p>
+    <h1>A signaling worker that drops the type</h1>
+    <p class="lede">Two peer connections in this tab set up a real call with a data channel. They never talk to each other directly: every description and ICE candidate goes through a dedicated worker acting as the signaling server. Pick what the worker forwards and whether the answering side runs a shim, then connect and see which step fails, with which error, and whether a message crosses the data channel.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Flag:</strong> <code>--enable-blink-features=RTCRequireSessionDescriptionType</code> or <code>chrome://flags/#enable-experimental-web-platform-features</code> in Chrome 160 and 161. The "sdp only" call fails either way; the flag changes the error.
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: signal through a worker</h2>
+    <p><strong>Question:</strong> when a signaling layer forwards only <code>sdp</code>, can the receiving side rebuild <code>type</code> from its own <code>signalingState</code> and still connect?</p>
+    <fieldset class="choice">
+      <legend>The worker forwards</legend>
+      <label><input type="radio" name="mode" value="sdp-only" checked> only <code>sdp</code></label>
+      <label><input type="radio" name="mode" value="whole"> the whole description</label>
+    </fieldset>
+    <div class="controls">
+      <label class="check-field"><input type="checkbox" id="shim"> receiving side infers <code>type</code></label>
+      <button type="button" id="connect">Connect</button>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Signaling log">
+      <table class="ledger">
+        <thead><tr><th scope="col">t (ms)</th><th scope="col">Step</th><th scope="col">Detail</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="3">Press Connect.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Not connected.</div>
+  </section>
+
+  <details class="show-code" data-code-label="peers, worker relay and the type shim">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol>
+      <li>The page creates a worker (<a href="../sig-worker.js">sig-worker.js</a>) and gives each peer its own <code>MessageChannel</code> port into it. The worker relays messages from one port to the other, so the peers only meet through structured-clone messages, as they would through a real server.</li>
+      <li>Peer A creates a data channel and an offer; the worker forwards it to B. B answers; the worker forwards the answer to A. ICE candidates follow the same path.</li>
+      <li>In "only <code>sdp</code>" mode, B receives <code>{ sdp }</code>. Without the shim, <code>setRemoteDescription()</code> rejects: <code>TypeError</code> when <code>type</code> is required, <code>OperationError</code> before.</li>
+      <li>The shim fills in <code>type</code> from the receiver's state: a connection in <code>have-local-offer</code> is waiting for an <code>"answer"</code>; one in <code>stable</code> can only accept an <code>"offer"</code>. That inference breaks down for <code>"pranswer"</code> and <code>"rollback"</code>, and during glare, which is why the spec wants the type on the wire.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks">
+      <summary>Run all three combinations</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <caption>Expected outcome of each signaling combination</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Open to run&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <ul id="findings">
+      <li>2026-12-10, headless Linux, Chrome for Testing 161.0.8211.0, loopback in one tab: "only <code>sdp</code>" without the shim failed at B's <code>setRemoteDescription()</code> with <code>OperationError</code> (flag off) or <code>TypeError</code> (flag on), and no data channel opened.</li>
+      <li>With the shim, and with the whole description, the call connected and a message crossed the data channel in both modes.</li>
+      <li>Posting an <code>RTCSessionDescription</code> object through <code>postMessage()</code> or <code>structuredClone()</code> throws <code>DataCloneError</code> (measured on 161), so the peers post <code>pc.localDescription.toJSON()</code>, a plain <code>{ type, sdp }</code> object that clones with its type intact.</li>
+    </ul>
+    <h3>see also</h3>
+    <ul>
+      <li><a href="../start/">Forget the type</a></li>
+      <li><a href="../error-matrix/">Every input, every entry point</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../sd-lab.js"></script>
+<script>
+  const rowsEl = document.getElementById("rows");
+  const readout = document.getElementById("readout");
+
+  // --- demo ---
+  // Fill in a missing type from the receiver's signaling state.
+  function withType(pc, desc) {
+    if (desc.type) return desc;
+    const type = pc.signalingState === "have-local-offer" ? "answer" : "offer";
+    return { type, sdp: desc.sdp };
+  }
+
+  async function call({ mode, shim, log }) {
+    const worker = new Worker("../sig-worker.js");
+    worker.postMessage({ kind: "mode", mode });
+    worker.onmessage = (e) => e.data.kind === "relayed" && e.data.what === "description" &&
+      log("worker relayed description " + e.data.from + " → " + e.data.to, "keys: " + e.data.keys);
+
+    const peers = {};
+    for (const name of ["a", "b"]) {
+      const { port1, port2 } = new MessageChannel();
+      worker.postMessage({ kind: "connect", peer: name }, [port2]);
+      const pc = new RTCPeerConnection();
+      pc.onicecandidate = (e) => e.candidate && port1.postMessage({ kind: "candidate", candidate: e.candidate.toJSON() });
+      peers[name] = { pc, port: port1 };
+    }
+
+    const failed = new Promise((resolve) => {
+      for (const [name, { pc, port }] of Object.entries(peers)) {
+        // Handle messages one at a time, in order, so a candidate never overtakes its description.
+        let chain = Promise.resolve();
+        port.onmessage = ({ data }) => (chain = chain.then(() => handle(data)));
+        const handle = async (data) => {
+          if (data.kind === "candidate" && !pc.remoteDescription) return; // the description failed; drop it
+          try {
+            if (data.kind === "candidate") return void (await pc.addIceCandidate(data.candidate));
+            const desc = shim ? withType(pc, data.desc) : data.desc;
+            await pc.setRemoteDescription(desc);
+            log(name.toUpperCase() + " setRemoteDescription", "ok, " + pc.signalingState);
+            if (desc.type === "offer") {
+              await pc.setLocalDescription();
+              port.postMessage({ kind: "description", desc: pc.localDescription.toJSON() });
+            }
+          } catch (err) {
+            log(name.toUpperCase() + " " + (data.kind === "candidate" ? "addIceCandidate" : "setRemoteDescription"), err.name + ": " + err.message);
+            if (data.kind !== "candidate") resolve({ ok: false, error: err.name });
+          }
+        };
+      }
+    });
+
+    const a = peers.a.pc;
+    const dc = a.createDataChannel("chat");
+    const echoed = new Promise((resolve) => {
+      peers.b.pc.ondatachannel = ({ channel }) => (channel.onmessage = ({ data }) => channel.send("echo: " + data));
+      dc.onopen = () => { log("data channel open", "A sends hello"); dc.send("hello"); };
+      dc.onmessage = ({ data }) => resolve({ ok: true, reply: data });
+    });
+    await a.setLocalDescription();
+    peers.a.port.postMessage({ kind: "description", desc: a.localDescription.toJSON() });
+
+    const timeout = new Promise((r) => setTimeout(() => r({ ok: false, error: "timeout" }), 5000));
+    const result = await Promise.race([echoed, failed, timeout]);
+    for (const { pc } of Object.values(peers)) pc.close();
+    worker.terminate();
+    return result;
+  }
+  // --- /demo ---
+
+  function makeLog(target) {
+    const t0 = performance.now();
+    if (target) target.replaceChildren();
+    return (step, detail) => {
+      if (!target) return;
+      const tr = document.createElement("tr");
+      for (const v of [(performance.now() - t0).toFixed(1), step, detail]) {
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.append(td);
+      }
+      target.append(tr);
+    };
+  }
+
+  document.getElementById("connect").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const mode = document.querySelector("input[name=mode]:checked").value;
+    const shim = document.getElementById("shim").checked;
+    readout.textContent = "Connecting (" + mode + (shim ? ", shim on" : "") + ")…";
+    const r = await call({ mode, shim, log: makeLog(rowsEl) });
+    readout.textContent = r.ok ? "Connected; data channel reply: \"" + r.reply + "\"." : "Failed: " + r.error + ". No data crossed the channel.";
+    if (mode === "whole" || shim) window.showcaseTelemetry?.assert("sd-worker-call-connects", r.ok, { mode, shim, error: r.error });
+    e.target.disabled = false;
+  });
+
+  document.querySelector("details.live-checks").addEventListener("toggle", async (e) => {
+    if (!e.target.open) return;
+    const bare = await call({ mode: "sdp-only", shim: false, log: makeLog(null) });
+    const shimmed = await call({ mode: "sdp-only", shim: true, log: makeLog(null) });
+    const whole = await call({ mode: "whole", shim: false, log: makeLog(null) });
+    window.sdLab.renderChecks("checks-body", [
+      { check: "only sdp, no shim: setRemoteDescription rejects", expected: "TypeError", measured: bare.ok ? "connected" : bare.error, pass: !bare.ok && bare.error === "TypeError" },
+      { check: "only sdp, shim infers type: connects", expected: "echo: hello", measured: shimmed.ok ? shimmed.reply : shimmed.error, pass: shimmed.ok },
+      { check: "whole description: connects", expected: "echo: hello", measured: whole.ok ? whole.reply : whole.error, pass: whole.ok },
+    ]);
+  });
+</script>
+</body>
+</html>

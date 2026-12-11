@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send the error to a worker — Remove RTCError.httpRequestStatusCode — Chrome 162</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../re.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v162/remove-rtcerror-httprequeststatuscode/">&larr; Remove RTCError.httpRequestStatusCode</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v162 · webrtc · track b · composition</p>
+    <h1>Send the error to a worker</h1>
+    <p class="lede">Apps that log or analyse WebRTC failures often hand the error to a worker or send it to a server. If the HTTP status rode along inside <code>RTCError.httpRequestStatusCode</code>, how does it travel? This page builds an <code>RTCError</code> with a status and sends it to a real dedicated worker three ways; the worker reports exactly what arrived.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Not removed in any Chrome build yet (2026-12-10).</strong> The results below do not depend on the removal: they show why the field was never a good carrier, and what to send instead.
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: three ways across</h2>
+    <p><strong>Question:</strong> which fields of an <code>RTCError</code>, including its HTTP status, reach a worker when you post the error itself, its JSON, or a plain object you build?</p>
+    <fieldset class="choice">
+      <legend>Send</legend>
+      <label><input type="radio" name="how" value="raw" checked> the <code>RTCError</code> itself</label>
+      <label><input type="radio" name="how" value="json"> <code>JSON.parse(JSON.stringify(err))</code></label>
+      <label><input type="radio" name="how" value="plain"> a plain report object</label>
+    </fieldset>
+    <div class="controls"><button type="button" id="send">Send to the worker</button></div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Nothing sent yet.</div>
+  </section>
+
+  <details class="show-code" data-code-label="error report to a worker">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ul>
+      <li><code>postMessage()</code> runs the structured clone algorithm. <code>DOMException</code> is serializable, but <code>RTCError</code> is not, so posting it throws <code>DataCloneError</code> before anything is sent.</li>
+      <li><code>JSON.stringify()</code> only sees own enumerable properties. Every <code>RTCError</code> field, <code>httpRequestStatusCode</code> included, is an accessor on the prototype, so the result is <code>{}</code>.</li>
+      <li>A plain object with the fields you need, plus your own <code>httpStatus</code>, clones and serializes. In Chrome, <code>RTCError</code> is only exposed on <code>Window</code>, so a worker cannot turn the report back into one; Firefox exposes it in workers too. Either way the worker works with the plain object.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks">
+      <summary>Run all three ways</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Open to run&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <ul>
+      <li>2026-12-10, Chrome for Testing 161.0.8211.0 and Firefox 155 (Playwright, headless): posting an <code>RTCError</code> threw <code>DataCloneError</code> in both, and <code>JSON.stringify</code> of one gave <code>{}</code> in both.</li>
+      <li><code>typeof RTCError</code> inside a dedicated worker was <code>"undefined"</code> in Chrome 161 and <code>"function"</code> in Firefox 155. Chrome's IDL marks the interface <code>[Exposed=Window]</code>.</li>
+      <li>So <code>httpRequestStatusCode</code> could only ever be read on the page that created the error. Removing it loses nothing that a plain report object does not already carry better.</li>
+    </ul>
+    <h3>see also</h3>
+    <ul>
+      <li><a href="../start/">Is httpRequestStatusCode still there?</a></li>
+      <li><a href="../null-checks/">null becomes undefined</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../re-lab.js"></script>
+<script>
+  const readout = document.getElementById("readout");
+  const worker = new Worker("../err-worker.js");
+
+  // --- demo ---
+  function makeError() {
+    return new RTCError({ errorDetail: "data-channel-failure", httpRequestStatusCode: 503 }, "Signaling server returned 503");
+  }
+
+  // A plain report: spec fields of the RTCError plus your own HTTP status.
+  function toReport(err, httpStatus) {
+    return { name: err.name, message: err.message, errorDetail: err.errorDetail, sctpCauseCode: err.sctpCauseCode, httpStatus };
+  }
+
+  function send(how) {
+    const err = makeError();
+    const payload = how === "raw" ? err : how === "json" ? JSON.parse(JSON.stringify(err)) : toReport(err, 503);
+    return new Promise((resolve) => {
+      worker.onmessage = (e) => resolve({ ok: true, ...e.data });
+      try {
+        worker.postMessage(payload);
+      } catch (x) {
+        resolve({ ok: false, error: x.name + ": " + x.message });
+      }
+    });
+  }
+  // --- /demo ---
+
+  function describe(r) {
+    if (!r.ok) return "postMessage threw " + r.error;
+    return "Worker received " + r.type + " with keys [" + r.keys.join(", ") + "]" + (r.keys.length ? ": " + JSON.stringify(r.value) : "") + ". In the worker, typeof RTCError is \"" + r.workerHasRTCError + "\".";
+  }
+
+  document.getElementById("send").addEventListener("click", async () => {
+    const how = document.querySelector("input[name=how]:checked").value;
+    const r = await send(how);
+    readout.textContent = describe(r);
+    if (how === "plain") window.showcaseTelemetry?.assert("re-plain-report-arrives", r.ok && r.value?.httpStatus === 503, { keys: r.keys });
+  });
+
+  document.querySelector("details.live-checks").addEventListener("toggle", async (e) => {
+    if (!e.target.open) return;
+    const raw = await send("raw");
+    const json = await send("json");
+    const plain = await send("plain");
+    window.reLab.renderChecks("checks-body", [
+      { check: "postMessage(rtcError)", expected: "DataCloneError", measured: raw.ok ? "sent" : raw.error.split(":")[0], pass: !raw.ok && raw.error.startsWith("DataCloneError") },
+      { check: "JSON round trip keys", expected: "none", measured: json.ok ? (json.keys.join(", ") || "none") : json.error, pass: json.ok && json.keys.length === 0 },
+      { check: "plain report: httpStatus arrives", expected: "503", measured: plain.ok ? String(plain.value.httpStatus) : plain.error, pass: plain.ok && plain.value.httpStatus === 503 },
+      { check: "plain report: errorDetail arrives", expected: "data-channel-failure", measured: plain.ok ? String(plain.value.errorDetail) : plain.error, pass: plain.ok && plain.value.errorDetail === "data-channel-failure" },
+    ]);
+  });
+</script>
+</body>
+</html>
