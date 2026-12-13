@@ -12,6 +12,17 @@
     table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-bottom: 1.5rem; }
     th { text-align: left; padding: 0.4rem 0.6rem; background: var(--bg-stone); border: 1px solid var(--border-black); font-family: monospace; font-size: 0.72rem; color: var(--text-charcoal); }
     td { padding: 0.4rem 0.6rem; border: 1px solid var(--border-black); color: var(--text-charcoal); vertical-align: top; font-size: 0.78rem; }
+    .migrator { border: 2px solid var(--border-black); background: var(--bg-paper); padding: var(--space-4); margin: var(--space-4) 0; }
+    .migrator textarea { width: 100%; box-sizing: border-box; min-height: 12rem; font-family: var(--font-mono); font-size: 0.8rem; padding: 0.5rem; border: 2px solid var(--border-black); background: var(--bg-ivory); color: var(--text-black); }
+    .migrator .opts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0.6rem 0; font-family: var(--font-mono); font-size: 0.8rem; }
+    .migrator .opts label { display: flex; align-items: center; gap: 0.4rem; min-height: 44px; }
+    .migrator button { min-height: 44px; }
+    .mig-out { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
+    .mig-out pre { margin: 0; overflow: auto; max-width: 100%; }
+    .diff-add { color: var(--accent-emerald); }
+    .diff-del { color: var(--accent-rose); }
+    .mig-status { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-charcoal); overflow-wrap: anywhere; }
+    .mig-status.err { color: var(--accent-rose); }
   </style>
 </head>
 <body>
@@ -28,8 +39,33 @@
   </header>
 
   <div class="note">
-    This migration only affects Isolated Web Apps (IWAs). Standard web pages and Service Worker-backed apps do not use these directives.
+    The Direct Sockets meaning of these directives applies only in Isolated Web Apps (IWAs). Ordinary web pages also have <code>local-network</code> and <code>loopback-network</code>: there they are the Local Network Access policies that gate requests from a public site to private or loopback addresses, and nothing on this page changes them.
   </div>
+
+  <section class="migrator" aria-labelledby="mig-h">
+    <h2 id="mig-h">manifest migrator</h2>
+    <p>Paste your IWA manifest (or just its <code>permissions_policy</code> object). Say which address kinds the app actually connects to; the migrator removes <code>direct-sockets-private</code> and adds only the directives you need, reusing the old allowlist.</p>
+    <label for="mig-in" style="font-family:var(--font-mono);font-size:0.8rem;">Manifest JSON</label>
+    <textarea id="mig-in" spellcheck="false">{
+  "name": "Printer Console",
+  "permissions_policy": {
+    "direct-sockets": ["self"],
+    "direct-sockets-private": ["self"],
+    "cross-origin-isolated": ["self"]
+  }
+}</textarea>
+    <div class="opts" role="group" aria-label="Addresses the app connects to">
+      <label><input type="checkbox" id="mig-private" checked> private ranges (10/8, 172.16/12, 192.168/16, fc00::/7)</label>
+      <label><input type="checkbox" id="mig-loopback"> loopback (127/8, ::1)</label>
+      <label><input type="checkbox" id="mig-keep"> keep direct-sockets-private for Chrome ≤150</label>
+    </div>
+    <button type="button" id="mig-run">Migrate</button>
+    <p class="mig-status" id="mig-status" role="status"></p>
+    <div class="mig-out">
+      <div><h3 style="margin:0 0 0.3rem">Chrome 151 manifest</h3><pre id="mig-result"></pre></div>
+      <div><h3 style="margin:0 0 0.3rem">diff (permissions_policy)</h3><pre id="mig-diff" aria-label="Changes"></pre></div>
+    </div>
+  </section>
 
   <section>
     <h2>directive mapping</h2>
@@ -119,26 +155,27 @@ Permissions-Policy: direct-sockets=self, direct-sockets-private=self, local-netw
   <section>
     <h2>socket address routing</h2>
     <pre><code>// After Chrome 151 — which policy covers which address?
+// (TCPSocket is [IsolatedContext]: only exposed inside an IWA)
 
 // local-network covers RFC 1918 private ranges:
-await navigator.openTCPSocket({ remoteAddress: '192.168.1.100', remotePort: 8080 });
+await new TCPSocket('192.168.1.100', 8080).opened;
 // → requires: local-network in Permissions Policy
 
-await navigator.openTCPSocket({ remoteAddress: '10.0.0.1', remotePort: 22 });
+await new TCPSocket('10.0.0.1', 22).opened;
 // → requires: local-network
 
-await navigator.openTCPSocket({ remoteAddress: '172.16.0.5', remotePort: 443 });
+await new TCPSocket('172.16.0.5', 443).opened;
 // → requires: local-network
 
 // loopback-network covers 127.x.x.x and ::1:
-await navigator.openTCPSocket({ remoteAddress: '127.0.0.1', remotePort: 3000 });
+await new TCPSocket('127.0.0.1', 3000).opened;
 // → requires: loopback-network
 
-await navigator.openTCPSocket({ remoteAddress: '::1', remotePort: 5432 });
+await new TCPSocket('::1', 5432).opened;
 // → requires: loopback-network
 
 // direct-sockets covers public addresses (unchanged):
-await navigator.openTCPSocket({ remoteAddress: '203.0.113.1', remotePort: 80 });
+await new TCPSocket('203.0.113.1', 80).opened;
 // → requires: direct-sockets</code></pre>
   </section>
 
@@ -154,5 +191,52 @@ await navigator.openTCPSocket({ remoteAddress: '203.0.113.1', remotePort: 80 });
 
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  function migrate() {
+    const status = $('mig-status');
+    status.classList.remove('err');
+    let manifest;
+    try { manifest = JSON.parse($('mig-in').value); }
+    catch (e) { status.classList.add('err'); status.textContent = `Not valid JSON: ${e.message}`; return; }
+    const wrapped = manifest && typeof manifest.permissions_policy === 'object';
+    const before = wrapped ? manifest.permissions_policy : manifest;
+    if (!before || typeof before !== 'object' || Array.isArray(before)) {
+      status.classList.add('err'); status.textContent = 'Expected a manifest with a permissions_policy object, or the object itself.'; return;
+    }
+    const after = { ...before };
+    const legacy = before['direct-sockets-private'];
+    const allowlist = Array.isArray(legacy) ? legacy : ['self'];
+    const notes = [];
+    if (!$('mig-keep').checked) delete after['direct-sockets-private'];
+    for (const [id, name] of [['mig-private', 'local-network'], ['mig-loopback', 'loopback-network']]) {
+      if ($(id).checked) {
+        if (!(name in after)) { after[name] = allowlist; notes.push(`added ${name} with ${JSON.stringify(allowlist)}`); }
+      } else if (name in after && !(name in before)) {
+        delete after[name];
+      }
+    }
+    if (!legacy) notes.push('no direct-sockets-private found — nothing to replace');
+    if (!$('mig-private').checked && !$('mig-loopback').checked) notes.push('neither address kind selected: the app will have no private or loopback socket access');
+    if (!('direct-sockets' in after)) notes.push('direct-sockets is missing: Direct Sockets needs it for any connection');
+    const out = wrapped ? { ...manifest, permissions_policy: after } : after;
+    $('mig-result').textContent = JSON.stringify(out, null, 2);
+    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+    const diff = $('mig-diff');
+    diff.replaceChildren();
+    for (const k of keys) {
+      const line = (prefix, cls, v) => { const span = document.createElement('span'); span.className = cls; span.textContent = `${prefix} "${k}": ${JSON.stringify(v)}\n`; diff.appendChild(span); };
+      if (!(k in after)) line('-', 'diff-del', before[k]);
+      else if (!(k in before)) line('+', 'diff-add', after[k]);
+      else line(' ', '', after[k]);
+    }
+    status.textContent = notes.length ? notes.join('; ') + '.' : 'Migrated.';
+  }
+  $('mig-run').addEventListener('click', migrate);
+  for (const id of ['mig-private', 'mig-loopback', 'mig-keep']) $(id).addEventListener('change', migrate);
+  migrate();
+})();
+</script>
 </body>
 </html>
