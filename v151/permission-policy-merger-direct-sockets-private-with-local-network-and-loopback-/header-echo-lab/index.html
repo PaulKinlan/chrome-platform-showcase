@@ -6,11 +6,12 @@
   <title>Header Echo Lab — Direct Sockets policy merger — Chrome 151</title>
   <link rel="stylesheet" href="/public/styles.css">
   <style>
-    .grid { display: grid; grid-template-columns: 280px 1fr; gap: var(--space-4); }
-    .panel { border: 2px solid var(--border-black); background: var(--bg-paper); padding: var(--space-4); box-shadow: var(--thin-shadow); }
+    .grid { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: var(--space-4); }
+    .panel { min-width: 0; border: 2px solid var(--border-black); background: var(--bg-paper); padding: var(--space-4); box-shadow: var(--thin-shadow); }
     .controls { display: grid; gap: var(--space-3); }
     label { display: grid; gap: var(--space-2); font-family: var(--font-mono); font-size: 0.8rem; }
     select, button {
+      min-height: 44px;
       font: inherit;
       padding: 0.55rem 0.7rem;
       border: 2px solid var(--border-black);
@@ -18,9 +19,9 @@
       color: var(--text-black);
     }
     button { cursor: pointer; box-shadow: var(--thin-shadow); }
-    pre { overflow: auto; background: var(--bg-stone); border: 1px solid var(--border-black); padding: var(--space-3); }
-    .result { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3); }
-    .metric { border: 1px solid var(--border-black); background: var(--bg-stone); padding: var(--space-3); }
+    pre { max-width: 100%; box-sizing: border-box; overflow: auto; background: var(--bg-stone); border: 1px solid var(--border-black); padding: var(--space-3); }
+    .result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .metric { overflow-wrap: anywhere; min-width: 0; border: 1px solid var(--border-black); background: var(--bg-stone); padding: var(--space-3); }
     @media (max-width: 760px) {
       .grid, .result { grid-template-columns: 1fr; }
     }
@@ -67,15 +68,26 @@
       <div class="result">
         <p class="metric"><strong>policy API</strong><br><span id="api">checking</span></p>
         <p class="metric"><strong>response header</strong><br><span id="header">pending</span></p>
+        <p class="metric" style="grid-column: 1 / -1"><strong>effect on a document</strong> — the echo URL loaded in a same-origin iframe, read with <code>allowsFeature()</code> on the iframe document's <code>permissionsPolicy</code> (or <code>featurePolicy</code>, the name Chrome exposes)<br><span id="effect" role="status">pending</span></p>
       </div>
+      <iframe id="probe" title="Policy echo loaded as a document" hidden></iframe>
       <h2>echo payload</h2>
       <pre id="output">No request yet.</pre>
     </div>
   </section>
 
+  <p>A <code>fetch()</code> response header only describes the response; it does not change this page's policy. Loading the same URL as a document (the hidden iframe) is what applies it, which is why the effect row reads the iframe's own <code>permissionsPolicy</code>. Outside an Isolated Web App, <code>local-network</code> and <code>loopback-network</code> are the Local Network Access policies, so this shows the header grammar and inheritance, not the Direct Sockets merger itself.</p>
+
   <section>
     <h2>generated config</h2>
     <pre><code id="config"></code></pre>
+  </section>
+  <section>
+    <h2>references</h2>
+    <ul>
+      <li><a href="https://chromestatus.com/feature/6046077976444928" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://wicg.github.io/direct-sockets/#permissions-policy-pna" target="_blank" rel="noopener">Direct Sockets: permissions policy</a></li>
+    </ul>
   </section>
 </main>
 
@@ -118,12 +130,37 @@ ${legacy}
     }).join(" | ");
   }
 
+  const effect = document.querySelector("#effect");
+  const probe = document.querySelector("#probe");
+  function loadAsDocument(url) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("iframe load timed out")), 5000);
+      probe.onload = () => { clearTimeout(timer); resolve(); };
+      probe.src = url;
+    });
+  }
   async function run() {
     updateConfig();
     api.textContent = inspectPolicyApi();
-    const response = await fetch(`../policy-echo?local=${local.value}&loopback=${loopback.value}&allow=${allow.value}`);
-    header.textContent = response.headers.get("permissions-policy") || "not readable";
-    output.textContent = JSON.stringify(await response.json(), null, 2);
+    const url = `../policy-echo?local=${encodeURIComponent(local.value)}&loopback=${encodeURIComponent(loopback.value)}&allow=${allow.value}`;
+    try {
+      const response = await fetch(url);
+      header.textContent = `${response.status} · ${response.headers.get("permissions-policy") || "no Permissions-Policy header"}`;
+      output.textContent = JSON.stringify(await response.json(), null, 2);
+      if (!response.ok) { effect.textContent = "not loaded (request failed)"; return; }
+      await loadAsDocument(url);
+      const doc = probe.contentDocument;
+      const pol = doc && (doc.permissionsPolicy || doc.featurePolicy);
+      if (!pol) { effect.textContent = "neither document.permissionsPolicy nor document.featurePolicy is exposed in this browser"; return; }
+      const via = doc.permissionsPolicy ? "permissionsPolicy" : "featurePolicy (Chrome's older name)";
+      const read = (n) => { try { return pol.allowsFeature(n) ? "allowed" : "blocked"; } catch { return "unknown"; } };
+      effect.textContent = `local-network: ${read("local-network")} · loopback-network: ${read("loopback-network")} (via ${via})`;
+      window.showcaseTelemetry?.assert("policy-echo-applies", read("local-network") === (local.value === "" ? "blocked" : "allowed"), { local: local.value });
+    } catch (err) {
+      header.textContent = "request failed";
+      output.textContent = `${err.name}: ${err.message}`;
+      effect.textContent = "not loaded";
+    }
   }
 
   document.querySelector("#run").addEventListener("click", run);

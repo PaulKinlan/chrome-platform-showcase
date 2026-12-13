@@ -156,10 +156,10 @@
   <header class="lede-block">
     <p class="eyebrow">v149 · WebMCP · tooling</p>
     <h1>Schema Validator</h1>
-    <p class="lede">Paste or edit an MCP tool definition in JSON. The validator checks every required field, warns about missing recommendations, and shows how an AI agent will interpret your schema — before you register it in the origin trial.</p>
+    <p class="lede">Paste or edit a WebMCP tool definition in JSON. The validator applies the rules <code>document.modelContext.registerTool()</code> enforces (the <code>ModelContextTool</code> dictionary and the spec's name and description checks), flags fields WebMCP ignores, and — when the API is present — asks the browser itself for a verdict.</p>
   </header>
 
-  <div class="ot-note">Origin Trial (Chrome 149–156): <code>navigator.modelContext</code> requires an OT token. This tool validates schema structure offline — no token needed.</div>
+  <div class="ot-note">Behind a flag: <code>document.modelContext</code> appears with <code>chrome://flags/#enable-experimental-web-platform-features</code> or <code>--enable-blink-features=WebMCP</code>. The rule checks run in any browser; <strong>Register in this browser</strong> needs the flag. <span id="wmcp-state"></span></div>
 
   <div class="grid">
     <div>
@@ -169,13 +169,17 @@
           <span id="byteCount">0 B</span>
         </div>
         <div class="panel-body">
-          <textarea id="schemaInput" spellcheck="false" autocomplete="off" placeholder='{"name": "...", "description": "...", ...}' aria-label="{&quot;name&quot;: &quot;...&quot;, &quot;description&quot;: &quot;...&quot;, ...}"></textarea>
+          <label for="schemaInput" style="display:block;font-family:var(--font-mono);font-size:0.7rem;color:var(--text-muted);margin-bottom:0.3rem;">Tool definition as JSON (execute is a function, so it is added as a stub when registering)</label>
+          <textarea id="schemaInput" spellcheck="false" autocomplete="off" placeholder='{"name": "...", "description": "...", ...}'></textarea>
           <button class="validate-btn" onclick="validate()">Validate schema</button>
+          <button class="validate-btn" id="registerBtn" type="button">Register in this browser</button>
           <div style="margin-top:0.5rem;font-family:var(--font-mono);font-size:0.7rem;color:var(--text-muted);">Load an example:</div>
           <div class="example-row">
             <button class="ex-btn" onclick="loadExample('search')">search_products</button>
             <button class="ex-btn" onclick="loadExample('send_email')">send_email</button>
             <button class="ex-btn" onclick="loadExample('minimal')">minimal</button>
+            <button class="ex-btn" onclick="loadExample('bad_name')">bad name</button>
+            <button class="ex-btn" onclick="loadExample('mcp_annotations')">MCP-style annotations</button>
             <button class="ex-btn" onclick="loadExample('invalid')">invalid (broken)</button>
           </div>
         </div>
@@ -185,13 +189,14 @@
       <div class="panel">
         <div class="panel-head">
           <span>Validation results</span>
-          <span id="resultSummary">—</span>
+          <span id="resultSummary" role="status">—</span>
         </div>
         <div class="panel-body">
           <div class="result-list" id="resultList">
             <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-muted);">Paste a schema and click Validate.</div>
           </div>
           <div class="score-line" id="scoreLine"></div>
+          <div class="score-line" id="browserVerdict" role="status" aria-live="polite"></div>
         </div>
       </div>
       <div class="panel" style="margin-top:1rem;">
@@ -201,31 +206,29 @@
     </div>
   </div>
 
-  <pre><code>// A valid MCP tool definition has three required top-level fields:
-const weatherTool = {
-  name: "get_current_weather",          // required: snake_case identifier
-  description: "Get current weather conditions for a location.", // required
-  inputSchema: {                         // required: JSON Schema object
+  <pre><code>// WebMCP ModelContextTool: name, description and execute are required.
+await document.modelContext.registerTool({
+  name: "get_current_weather",     // 1-128 chars of [A-Za-z0-9_.-]
+  title: "Current weather",        // optional, shown in browser UI
+  description: "Get current weather conditions for a location.", // non-empty
+  inputSchema: {                   // optional; must be an object if present
     type: "object",
     properties: {
-      location: {
-        type: "string",
-        description: "City name or lat,lng coordinates",
-      },
-      unit: {
-        type: "string",
-        enum: ["celsius", "fahrenheit"],
-      },
+      location: { type: "string", description: "City name or lat,lng" },
+      unit: { type: "string", enum: ["celsius", "fahrenheit"] },
     },
     required: ["location"],
   },
-};
-
-// Register with the WebMCP API (Chrome 149+, OT token required):
-navigator.modelContext.registerTool(weatherTool, async (args) => {
-  const data = await fetchWeather(args.location, args.unit);
-  return { temperature: data.temp, condition: data.sky };
-});</code></pre>
+  annotations: { readOnlyHint: true }, // ToolAnnotations: readOnlyHint,
+                                       // untrustedContentHint, consequentialHint, debugging
+  execute: async (input, { signal }) =&gt; {
+    const data = await fetchWeather(input.location, input.unit, { signal });
+    return { temperature: data.temp, condition: data.sky };
+  },
+});
+// Rejections: InvalidStateError (duplicate/invalid name, empty description),
+// TypeError (missing description/execute, non-object inputSchema),
+// NotAllowedError ("tools" permissions policy).</code></pre>
 
   <section>
     <h2>see also</h2>
@@ -259,10 +262,7 @@ navigator.modelContext.registerTool(weatherTool, async (args) => {
         },
         required: ["query"]
       },
-      annotations: {
-        readOnlyHint: true,
-        openWorldHint: false
-      }
+      annotations: { readOnlyHint: true }
     }, null, 2),
 
     send_email: JSON.stringify({
@@ -278,16 +278,23 @@ navigator.modelContext.registerTool(weatherTool, async (args) => {
         },
         required: ["to", "subject", "body"]
       },
-      annotations: {
-        destructiveHint: false,
-        idempotentHint: false
-      }
+      annotations: { consequentialHint: true }
+    }, null, 2),
+
+    bad_name: JSON.stringify({
+      name: "send email!",
+      description: "Spaces and ! are outside [A-Za-z0-9_.-], so registerTool rejects this name."
+    }, null, 2),
+
+    mcp_annotations: JSON.stringify({
+      name: "delete_file",
+      description: "Delete a file. Uses MCP server annotation names, which WebMCP does not read.",
+      annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false }
     }, null, 2),
 
     minimal: JSON.stringify({
       name: "ping",
-      description: "Check if the service is reachable.",
-      inputSchema: { type: "object", properties: {} }
+      description: "Check if the service is reachable."
     }, null, 2),
 
     invalid: JSON.stringify({
@@ -312,17 +319,21 @@ navigator.modelContext.registerTool(weatherTool, async (args) => {
   };
   loadExample('search');
 
+  // Rules from the WebMCP spec's registerTool() steps and the ModelContextTool / ToolAnnotations IDL.
+  const KNOWN = ['name', 'title', 'description', 'inputSchema', 'outputSchema', 'execute', 'annotations'];
+  const ANNOTATIONS = ['readOnlyHint', 'untrustedContentHint', 'consequentialHint', 'debugging'];
+  const isObj = v => v !== null && typeof v === 'object';
   const CHECKS = [
-    { id:'json',       label:'Valid JSON syntax',                  required:true,  check: s => { JSON.parse(s.raw); return true; } },
-    { id:'name',       label:'Has "name" field (string)',           required:true,  check: s => typeof s.parsed.name === 'string' && s.parsed.name.length > 0 },
-    { id:'name_case',  label:'"name" uses snake_case',              required:false, check: s => /^[a-z][a-z0-9_]*$/.test(s.parsed.name||'') },
-    { id:'desc',       label:'Has "description" field (string)',    required:true,  check: s => typeof s.parsed.description === 'string' && s.parsed.description.length > 0 },
-    { id:'desc_len',   label:'"description" is >= 10 chars',        required:false, check: s => (s.parsed.description||'').length >= 10 },
-    { id:'schema',     label:'Has "inputSchema" field (object)',    required:true,  check: s => s.parsed.inputSchema && typeof s.parsed.inputSchema === 'object' },
-    { id:'schema_type',label:'"inputSchema.type" is "object"',      required:false, check: s => (s.parsed.inputSchema||{}).type === 'object' },
-    { id:'schema_props',label:'"inputSchema" has "properties"',     required:false, check: s => !!(s.parsed.inputSchema||{}).properties },
-    { id:'no_handler', label:'No "handler" / "function" field (keep logic out of schema)', required:false, check: s => !('handler' in s.parsed) && !('function' in s.parsed) },
-    { id:'annotations',label:'Has "annotations" object (optional but recommended)', required:false, check: s => s.parsed.annotations && typeof s.parsed.annotations === 'object' },
+    { label:'"name" is a string (required member — missing throws TypeError)', required:true, check: s => typeof s.parsed.name === 'string' },
+    { label:'"name" is 1-128 chars of [A-Za-z0-9_.-] (else InvalidStateError)', required:true, check: s => /^[A-Za-z0-9_.\-]{1,128}$/.test(s.parsed.name || '') },
+    { label:'"description" is present (required member — missing throws TypeError)', required:true, check: s => typeof s.parsed.description === 'string' },
+    { label:'"description" is not empty (else InvalidStateError)', required:true, check: s => (s.parsed.description || '').length > 0 },
+    { label:'"inputSchema", if present, is an object (else TypeError)', required:true, check: s => !('inputSchema' in s.parsed) || isObj(s.parsed.inputSchema) },
+    { label:'"outputSchema", if present, is an object (else TypeError)', required:true, check: s => !('outputSchema' in s.parsed) || isObj(s.parsed.outputSchema) },
+    { label:'"inputSchema" is a JSON Schema object with properties (agents read it)', required:false, check: s => !('inputSchema' in s.parsed) || (s.parsed.inputSchema.type === 'object' && isObj(s.parsed.inputSchema.properties)) },
+    { label:'"annotations" only uses ToolAnnotations keys (others are ignored)', required:false, check: s => !isObj(s.parsed.annotations) || Object.keys(s.parsed.annotations).every(k => ANNOTATIONS.includes(k)) },
+    { label:'"annotations" values are booleans', required:false, check: s => !isObj(s.parsed.annotations) || Object.values(s.parsed.annotations).every(v => typeof v === 'boolean') },
+    { label:'No unknown top-level members (the IDL dictionary drops them)', required:false, check: s => Object.keys(s.parsed).every(k => KNOWN.includes(k)) },
   ];
 
   window.validate = function() {
@@ -361,22 +372,47 @@ navigator.modelContext.registerTool(weatherTool, async (args) => {
 
     resultSummary.textContent = `${pass} pass · ${fail} fail · ${warn} warn`;
     scoreLine.innerHTML = fail === 0
-      ? `<span class="ok">✓ Valid MCP tool schema</span> (${warn} warning${warn!==1?'s':''})`
-      : `<span class="bad">✕ ${fail} required field${fail!==1?'s':''} missing</span>`;
+      ? `<span class="ok">✓ registerTool() should accept this</span> (${warn} warning${warn!==1?'s':''}; execute added at registration)`
+      : `<span class="bad">✕ ${fail} required rule${fail!==1?'s':''} failed — registerTool() would reject this</span>`;
 
     // Agent preview
     if (fail === 0) {
-      const preview = {
-        name: parsed.name,
-        description: parsed.description,
-        inputSchema: parsed.inputSchema,
-      };
-      if (parsed.annotations) preview.annotations = parsed.annotations;
+      const preview = { name: parsed.name, description: parsed.description };
+      if (parsed.title) preview.title = parsed.title;
+      preview.inputSchema = parsed.inputSchema ?? null;
+      if (isObj(parsed.annotations)) {
+        preview.annotations = Object.fromEntries(ANNOTATIONS.map(k => [k, parsed.annotations[k] === true]));
+      }
       agentPreview.textContent = JSON.stringify(preview, null, 2);
     } else {
       agentPreview.textContent = '// Fix required fields to see the agent preview';
     }
   };
+
+  // Ask the browser: register with a stub execute, then unregister by aborting the signal.
+  const mc = document.modelContext;
+  const hasMc = !!(mc && typeof mc.registerTool === 'function');
+  const verdict = document.getElementById('browserVerdict');
+  window.showcaseTelemetry?.support('document.modelContext', hasMc ? 'supported' : 'flag', {});
+  document.getElementById('wmcp-state').textContent = hasMc ? 'document.modelContext is present here.' : 'document.modelContext is not available in this browser.';
+  document.getElementById('registerBtn').addEventListener('click', async () => {
+    let parsed;
+    try { parsed = JSON.parse(schemaInput.value); } catch (e) { verdict.textContent = 'Browser verdict: fix the JSON first.'; return; }
+    if (!hasMc) {
+      verdict.textContent = 'Browser verdict: not run — document.modelContext is undefined without the WebMCP flag.';
+      return;
+    }
+    const ac = new AbortController();
+    try {
+      await mc.registerTool({ ...parsed, execute: async () => ({ ok: true }) }, { signal: ac.signal });
+      verdict.textContent = `Browser verdict: registerTool() resolved — Chrome accepted "${parsed.name}" (unregistered again straight away).`;
+      window.showcaseTelemetry?.assert('webmcp-browser-verdict', true, { accepted: true });
+    } catch (e) {
+      verdict.textContent = `Browser verdict: registerTool() rejected with ${e.name}: ${e.message}`;
+    } finally {
+      ac.abort();
+    }
+  });
 
   function addResult(type, label, note) {
     const div = document.createElement('div');
