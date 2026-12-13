@@ -192,13 +192,14 @@
   <p class="crumbs"><a href="/v149/webmcp/">&larr; WebMCP</a></p>
 
   <header class="lede-block">
-    <p class="eyebrow">v149 · Origin Trial · WebMCP</p>
+    <p class="eyebrow">v149 · behind a flag · WebMCP</p>
     <h1>Tool Consent Panel</h1>
-    <p class="lede">How might a browser surface the MCP tools a page has registered? This demo simulates the consent UI: discover registered tools, inspect their schemas, and grant or revoke permission per tool — just as a real browser agent controller might.</p>
+    <p class="lede">How might a browser surface the tools a page has registered? WebMCP gives the page no consent API: the page registers tools on <code>document.modelContext</code>, the browser owns any grant UI, and the page only sees <code>toolactivated</code> / <code>toolcancel</code> events. The per-tool grant list below is a <strong>hypothetical browser UI</strong>; the registration and events are real when the flag is on.</p>
   </header>
 
   <div class="note">
-    <strong>Origin trial simulation.</strong> <code>navigator.modelContext</code> is behind an origin trial in Chrome 149. This demo uses a mock registry to simulate how the consent model works.
+    <strong>Behind a flag.</strong> <code>document.modelContext</code> is off by default. Enable <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=WebMCP</code> (Blink runtime feature <code>WebMCP</code>). Chromium also defines a <code>WebMCP</code> origin-trial feature; ChromeStatus lists no trial milestones. Access is gated by the <code>tools</code> permissions-policy feature (default allowlist <code>'self'</code>), so a cross-origin iframe needs <code>allow="tools"</code>.
+    <br><span id="wmcp-state">Checking for document.modelContext…</span>
   </div>
 
   <div class="summary-row" id="summary-row">
@@ -223,24 +224,26 @@
   </div>
 
   <h2>event log</h2>
-  <div class="event-log" id="event-log">
+  <div class="event-log" id="event-log" role="log" aria-label="Event log">
     <p><span class="log-time">—</span> Waiting for tool registration…</p>
   </div>
 
   <h2>how the consent model works</h2>
-  <pre><code style="font-size:0.8rem;color:var(--text-charcoal);">// 1. Page registers tools (happens at page-load or on demand)
-await navigator.modelContext.registerTool({
-  name: 'search_products',
+  <pre><code style="font-size:0.8rem;color:var(--text-charcoal);">// 1. Page registers tools (spec: Promise&lt;undefined&gt;)
+await document.modelContext.registerTool({
+  name: 'search_products',                 // [A-Za-z0-9_.-], 1-128 chars
   description: 'Search the product catalogue',
-  inputSchema: { query: 'string', maxResults: 'number' }
+  inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+  annotations: { readOnlyHint: true },     // consequentialHint for side effects
+  execute: async (input, { signal }) =&gt; search(input.query, { signal }),
 });
 
-// 2. Browser surfaces consent UI (this demo simulates that UI)
-// Users see tool name + description + schema → grant or deny
+// 2. Any consent UI belongs to the browser. There is no page API that
+//    lists grants — the grant list on this page is hypothetical.
 
-// 3. Agent can only invoke granted tools
-const tools = await navigator.modelContext.listGrantedTools();
-// → ['search_products'] if granted, [] if denied</code></pre>
+// 3. The page can observe agent activity:
+document.modelContext.addEventListener('toolactivated', e =&gt; e.toolName);
+document.modelContext.addEventListener('toolcancel', e =&gt; e.toolName);</code></pre>
 
   <section>
     <h2>see also</h2>
@@ -347,17 +350,19 @@ function buildPanel() {
       <div>
         <div class="tool-name">${tool.name}</div>
         <div class="tool-desc">${tool.description}</div>
-        <button class="tool-schema-toggle" data-target="${schemaId}">view schema ↓</button>
+        <button class="tool-schema-toggle" data-target="${schemaId}" aria-controls="${schemaId}" aria-expanded="false">view schema ↓</button>
         <pre class="tool-schema" id="${schemaId}">${JSON.stringify(tool.schema, null, 2)}</pre>
       </div>
       <div class="toggle-wrap">
         <span class="toggle-label">${granted ? 'granted' : 'revoked'}</span>
-        <input type="checkbox" class="toggle" data-tool="${tool.name}" ${granted ? 'checked' : ''} aria-label="Input">
+        <input type="checkbox" class="toggle" data-tool="${tool.name}" ${granted ? 'checked' : ''} aria-label="Allow ${tool.name}">
       </div>`;
     toolList.appendChild(li);
   }
+}
 
-  toolList.addEventListener('change', e => {
+// Listeners are attached once; buildPanel() only replaces the rows.
+toolList.addEventListener('change', e => {
     if (!e.target.classList.contains('toggle')) return;
     const name = e.target.dataset.tool;
     const granted = e.target.checked;
@@ -368,14 +373,47 @@ function buildPanel() {
       ? `<span class="log-grant">✓ GRANT</span> <code>${name}</code>`
       : `<span class="log-revoke">✗ REVOKE</span> <code>${name}</code>`);
     updateSummary();
-  });
+});
 
-  toolList.addEventListener('click', e => {
+toolList.addEventListener('click', e => {
     if (!e.target.classList.contains('tool-schema-toggle')) return;
     const target = document.getElementById(e.target.dataset.target);
     target.classList.toggle('open');
-    e.target.textContent = target.classList.contains('open') ? 'hide schema ↑' : 'view schema ↓';
-  });
+    const open = target.classList.contains('open');
+    e.target.setAttribute('aria-expanded', String(open));
+    e.target.textContent = open ? 'hide schema ↑' : 'view schema ↓';
+});
+
+// Real WebMCP when the flag is on; otherwise a labelled mock.
+const mc = document.modelContext;
+const wmcpState = document.getElementById('wmcp-state');
+window.showcaseTelemetry?.support('document.modelContext', mc && typeof mc.registerTool === 'function' ? 'supported' : 'flag', {});
+if (mc && typeof mc.registerTool === 'function') {
+  wmcpState.textContent = 'document.modelContext is present: "Register page tools" calls the real registerTool() and the log shows real toolchange / toolactivated / toolcancel events.';
+  mc.addEventListener('toolchange', () => addLog('<span class="log-query">event</span> <code>toolchange</code> (real)'));
+  mc.addEventListener('toolactivated', e => addLog(`<span class="log-query">event</span> <code>toolactivated</code> for <code>${e.toolName}</code> (real)`));
+  mc.addEventListener('toolcancel', e => addLog(`<span class="log-revoke">event</span> <code>toolcancel</code> for <code>${e.toolName}</code> (real)`));
+} else {
+  wmcpState.textContent = 'document.modelContext is not available here, so registration below is a labelled mock.';
+}
+
+async function registerReal() {
+  for (const t of TOOLS) {
+    try {
+      await mc.registerTool({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.schema,
+        execute: async (input) => ({ tool: t.name, input, note: 'demo result' }),
+      });
+      addLog(`registerTool(<code>${t.name}</code>) resolved (real)`);
+    } catch (e) {
+      addLog(`registerTool(<code>${t.name}</code>) rejected <code>${e.name}</code>: ${e.message}`);
+    }
+  }
+  const tools = await mc.getTools();
+  addLog(`getTools() returned ${tools.length} Tool objects: <code>${tools.map(x => x.name).join(', ')}</code>`);
+  window.showcaseTelemetry?.assert('webmcp-register-real', tools.length >= TOOLS.length, { n: tools.length });
 }
 
 document.getElementById('btn-register').addEventListener('click', () => {
@@ -387,8 +425,12 @@ document.getElementById('btn-register').addEventListener('click', () => {
   panel.style.display = 'block';
   updateSummary();
   log.innerHTML = '';
-  addLog(`Page registered <strong>${TOOLS.length} tools</strong> via <code>navigator.modelContext.registerTool()</code>`);
-  addLog('Browser shows consent panel → all tools start <span class="log-revoke">revoked</span> until user grants access.');
+  if (mc && typeof mc.registerTool === 'function') {
+    registerReal();
+  } else {
+    addLog(`Mock: page would register <strong>${TOOLS.length} tools</strong> via <code>document.modelContext.registerTool()</code>`);
+  }
+  addLog('Hypothetical browser UI: all tools start <span class="log-revoke">revoked</span> until the user grants access.');
 });
 
 document.getElementById('btn-grant-all').addEventListener('click', () => {
@@ -410,7 +452,7 @@ document.getElementById('btn-revoke-all').addEventListener('click', () => {
 document.getElementById('btn-query').addEventListener('click', () => {
   if (!registered) { addLog('Register tools first.'); return; }
   const granted = [...consent.entries()].filter(([, v]) => v).map(([k]) => k);
-  addLog(`<span class="log-query">→ AGENT QUERY</span> <code>modelContext.listGrantedTools()</code>`);
+  addLog(`<span class="log-query">→ AGENT QUERY</span> (hypothetical: the browser filters tools by its own grant state; no page API exposes this)`);
   setTimeout(() => {
     if (granted.length === 0) {
       addLog('← Agent received: <code>[]</code> — no tools granted; agent cannot take action.');
