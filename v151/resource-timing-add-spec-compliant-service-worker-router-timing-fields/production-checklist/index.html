@@ -34,7 +34,7 @@
   <header class="lede-block">
     <p class="eyebrow">v151 · Performance · Resource Timing</p>
     <h1>Production Checklist</h1>
-    <p class="lede">10 production-readiness checks for integrating <code>workerMatchedRouterSource</code> and <code>workerFinalRouterSource</code> into a RUM pipeline. Each check runs a live probe against your browser and reports pass/warn/fail with the minimum code change needed.</p>
+    <p class="lede">10 checks for integrating <code>workerMatchedRouterSource</code> and <code>workerFinalRouterSource</code> into a RUM pipeline. Each check runs a live probe against your browser and reports pass/warn/fail with the minimum code change needed.</p>
   </header>
 
   <button class="run-btn" id="run-btn" onclick="runAll()">Run all 10 checks</button>
@@ -87,13 +87,18 @@
       }
     },
     {
-      title: 'PerformanceObserver available',
-      desc: 'Required for streaming RUM collection',
+      title: 'Observed entries carry the router fields as strings',
+      desc: 'A buffered PerformanceObserver delivers resource entries whose two fields are strings',
       run: async () => {
-        const ok = typeof PerformanceObserver !== 'undefined';
-        return { status: ok ? 'pass' : 'warn',
-          detail: 'PerformanceObserver available: ' + ok + '\n' +
-            'Minimum RUM pattern:\nnew PerformanceObserver((list) => {\n  for (const entry of list.getEntries()) {\n    if (entry.entryType !== \'resource\') continue;\n    const matched = entry.workerMatchedRouterSource ?? \'(not available)\';\n    const final = entry.workerFinalRouterSource ?? \'(not available)\';\n    // send to analytics...\n  }\n}).observe({ type: \'resource\', buffered: true });' };
+        const entries = await new Promise((resolve) => {
+          const po = new PerformanceObserver((list) => { po.disconnect(); resolve(list.getEntries()); });
+          po.observe({ type: 'resource', buffered: true });
+          setTimeout(() => { po.disconnect(); resolve([]); }, 500);
+        });
+        const typed = entries.filter(e => typeof e.workerMatchedRouterSource === 'string' && typeof e.workerFinalRouterSource === 'string');
+        const status = entries.length === 0 ? 'warn' : typed.length === entries.length ? 'pass' : 'fail';
+        return { status, detail: `Entries delivered: ${entries.length}; with both fields typed string: ${typed.length}.` +
+          (status === 'fail' ? '\nSome entries lack the fields — this browser predates Chrome 151.' : '') };
       }
     },
     {
@@ -110,18 +115,13 @@
       }
     },
     {
-      title: 'Feature detection pattern correct',
-      desc: 'Guard code compiles and runs without throw',
+      title: 'This page is controlled by a service worker',
+      desc: 'The fields stay empty strings unless a service worker controls the page',
       run: async () => {
-        try {
-          const hasField = typeof PerformanceResourceTiming !== 'undefined' &&
-            'workerMatchedRouterSource' in PerformanceResourceTiming.prototype;
-          return { status: 'pass',
-            detail: 'Feature detection guard ran without error.\nResult: ' + hasField +
-              '\n\nProduction guard:\nconst HAS_ROUTER_TIMING = typeof PerformanceResourceTiming !== \'undefined\'\n  && \'workerMatchedRouterSource\' in PerformanceResourceTiming.prototype;' };
-        } catch (e) {
-          return { status: 'fail', detail: 'Feature detection threw: ' + e.message };
-        }
+        const ctl = navigator.serviceWorker && navigator.serviceWorker.controller;
+        return { status: ctl ? 'pass' : 'warn',
+          detail: 'navigator.serviceWorker.controller: ' + (ctl ? ctl.scriptURL : 'null') +
+            (ctl ? '' : '\nThis checklist page is not controlled, so every entry here reports "" for both fields. Live Static Router (../live-static-router/) registers a static-router worker and shows populated values.') };
       }
     },
     {
@@ -134,41 +134,37 @@
       }
     },
     {
-      title: 'ServiceWorker API available',
-      desc: 'Required for Static Router rules to produce timing fields',
+      title: 'A service worker registration covers this URL',
+      desc: 'navigator.serviceWorker.getRegistration() for this page',
       run: async () => {
-        const ok = 'serviceWorker' in navigator;
-        return { status: ok ? 'pass' : 'warn',
-          detail: 'navigator.serviceWorker available: ' + ok + '\n' +
-            (ok ? 'SW API present — Static Router rules can be used.' : 'SW API absent — router fields will never be populated without a registered SW.') };
+        if (!('serviceWorker' in navigator)) return { status: 'fail', detail: 'navigator.serviceWorker is missing — router fields can never be populated.' };
+        const reg = await navigator.serviceWorker.getRegistration();
+        return { status: reg ? 'pass' : 'warn',
+          detail: reg ? 'Registration scope: ' + reg.scope : 'No registration covers ' + location.pathname + '. Static routes only apply to requests from clients of a worker that called addRoutes().' };
       }
     },
     {
-      title: 'Divergence handling in RUM code',
-      desc: 'matched ≠ final signals a fallback — code should handle both fields independently',
+      title: 'At least one entry has a non-empty workerMatchedRouterSource',
+      desc: 'Proves a static route actually matched a request on this page',
       run: async () => {
-        const entries = performance.getEntriesByType('resource').filter(e =>
-          e.workerMatchedRouterSource !== undefined);
-        const diverged = entries.filter(e =>
-          e.workerMatchedRouterSource !== e.workerFinalRouterSource);
-        return { status: 'pass',
-          detail: 'Entries with router fields: ' + entries.length +
-            '\nDiverged (matched ≠ final): ' + diverged.length +
-            '\n\nDivergence means the primary source (e.g. cache) was unavailable and a fallback served the response.\nAlways report BOTH fields independently — aggregating only one loses the fallback signal.\n\nRecommended RUM event shape:\n{\n  url: entry.name,\n  matched: entry.workerMatchedRouterSource,\n  final: entry.workerFinalRouterSource,\n  diverged: entry.workerMatchedRouterSource !== entry.workerFinalRouterSource,\n}' };
+        const entries = performance.getEntriesByType('resource');
+        const routed = entries.filter(e => e.workerMatchedRouterSource);
+        const diverged = routed.filter(e => e.workerMatchedRouterSource !== e.workerFinalRouterSource);
+        return { status: routed.length ? 'pass' : 'warn',
+          detail: `Resource entries: ${entries.length}; with a matched router source: ${routed.length}; matched ≠ final: ${diverged.length}.` +
+            (routed.length ? '\nReport both fields: { url, matched, final, diverged }.' : '\nNo entry was routed by a static rule, so a RUM pipeline here would only ever record "".') };
       }
     },
     {
-      title: 'Buffered: true in observer options',
-      desc: 'Without buffered:true, entries fetched before observer starts are lost',
+      title: 'Values use the exposed vocabulary',
+      desc: 'Non-empty values are one of network, cache, fetch-event, race-network-and-fetch-handler',
       run: async () => {
-        let bufferedWorks = false;
-        try {
-          new PerformanceObserver(() => {}).observe({ type: 'resource', buffered: true });
-          bufferedWorks = true;
-        } catch (e) {}
-        return { status: bufferedWorks ? 'pass' : 'warn',
-          detail: 'buffered: true in observe() options: ' + bufferedWorks +
-            '\n\nCritical: without buffered:true, any resources fetched before the observer starts (e.g., during parsing) are not reported.\nAlways use: .observe({ type: \'resource\', buffered: true })' };
+        const OK = new Set(['network', 'cache', 'fetch-event', 'race-network-and-fetch-handler']);
+        const vals = performance.getEntriesByType('resource').flatMap(e => [e.workerMatchedRouterSource, e.workerFinalRouterSource]).filter(Boolean);
+        const unknown = [...new Set(vals.filter(v => !OK.has(v)))];
+        const status = vals.length === 0 ? 'warn' : unknown.length ? 'fail' : 'pass';
+        return { status, detail: vals.length === 0 ? 'No non-empty values on this page to check.' :
+          `Distinct values: ${[...new Set(vals)].join(', ')}` + (unknown.length ? `\nUnexpected: ${unknown.join(', ')} — update the RUM enum.` : '') };
       }
     },
   ];
