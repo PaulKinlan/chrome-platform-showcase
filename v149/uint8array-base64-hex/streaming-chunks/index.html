@@ -86,9 +86,10 @@
 
     .chunk-row {
       display: grid;
-      grid-template-columns: 2.5rem 4.5rem 4.5rem 1fr;
+      grid-template-columns: 2rem 3.4rem 3.2rem 3.8rem 3.2rem minmax(0, 1fr);
       gap: 0.5rem;
       padding: 0.4rem 0.75rem;
+      overflow-wrap: anywhere;
       border-bottom: 1px solid var(--bg-stone);
       align-items: start;
     }
@@ -99,7 +100,7 @@
 
     .chunk-head {
       display: grid;
-      grid-template-columns: 2.5rem 4.5rem 4.5rem 1fr;
+      grid-template-columns: 2rem 3.4rem 3.2rem 3.8rem 3.2rem minmax(0, 1fr);
       gap: 0.5rem;
       padding: 0.3rem 0.75rem;
       background: var(--text-black);
@@ -110,6 +111,13 @@
       letter-spacing: 0.05em;
     }
 
+    @media (max-width: 34rem) {
+      .chunk-row, .chunk-head { grid-template-columns: 2rem repeat(4, minmax(0, 1fr)); }
+      .chunk-row > :last-child, .chunk-head > :last-child { grid-column: 1 / -1; }
+    }
+    .chunk-row.held { outline: 2px dashed var(--accent-blue); outline-offset: -2px; }
+    .action-btn, .secondary-btn, input[type="number"], select { min-height: 44px; }
+    .explain { font-size: 0.9rem; color: var(--text-charcoal); max-width: 60ch; }
     .col-read { color: var(--accent-amber, var(--accent-amber)); }
     .col-written { color: var(--accent-emerald); }
 
@@ -135,13 +143,17 @@
   <header class="lede-block">
     <p class="eyebrow">v149 · JavaScript</p>
     <h1>Streaming Chunks</h1>
-    <p class="lede"><code>Uint8Array.prototype.setFromBase64()</code> can decode base64 directly into a pre-allocated buffer and returns <code>{ read, written }</code> — the exact number of source characters consumed and bytes written. This makes it possible to process a large base64 payload chunk-by-chunk, tracking exactly how far you've advanced on both sides of the encoding boundary.</p>
+    <p class="lede"><code>Uint8Array.prototype.setFromBase64()</code> decodes base64 straight into a pre-allocated buffer and returns <code>{ read, written }</code>. Here the base64 text arrives from a <code>ReadableStream</code> in slices that end mid-quantum; with <code>lastChunkHandling: 'stop-before-partial'</code> the decoder leaves the unfinished quantum unread, and the page carries it into the next slice.</p>
   </header>
 
   <div class="controls">
     <div class="field-group">
-      <label for="chunk-size">Chunk size (bytes)</label>
-      <input type="number" id="chunk-size" value="16" min="4" max="256" step="4">
+      <label for="chunk-size">Output buffer (bytes)</label>
+      <input type="number" id="chunk-size" value="16" min="4" max="256" step="1">
+    </div>
+    <div class="field-group">
+      <label for="slice-size">Stream slice (chars)</label>
+      <input type="number" id="slice-size" value="10" min="1" max="200" step="1">
     </div>
     <div class="field-group">
       <label for="encoding">Encoding</label>
@@ -150,8 +162,8 @@
         <option value="base64url">base64url</option>
       </select>
     </div>
-    <button class="action-btn" onclick="runDemo()">Process chunks →</button>
-    <button class="secondary-btn" onclick="generateAndRun()">New payload</button>
+    <button class="action-btn" id="run-btn">Stream &amp; decode →</button>
+    <button class="secondary-btn" id="new-btn">New payload</button>
   </div>
 
   <p style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);margin-bottom:0.3rem;">
@@ -161,36 +173,32 @@
 
   <div class="chunk-log" id="chunk-log">
     <div class="chunk-head">
-      <span>#</span><span class="col-read">read</span><span class="col-written">written</span><span>decoded bytes</span>
+      <span>#</span><span>input</span><span class="col-read">read</span><span class="col-written">written</span><span>held</span><span>decoded bytes</span>
     </div>
   </div>
 
-  <div class="result-summary" id="summary">Run the demo to see chunk results.</div>
+  <div class="result-summary" id="summary" role="status">Run the demo to see chunk results.</div>
 
-  <pre><code>// Pre-allocate a buffer chunk; capacity = desired chunk byte size
-const chunkBuf = new Uint8Array(chunkSize);
-let srcOffset = 0;         // how many base64 chars consumed
-let totalWritten = 0;      // total bytes decoded so far
-const decoded = [];        // collect all decoded bytes
+  <p class="explain"><strong>Columns.</strong> <em>input</em> is the text handed to <code>setFromBase64()</code> (the carried characters plus the new slice); <em>held</em> is what was left unread and carried forward — a dashed row means the slice ended inside a 4-character quantum. The payload is 61 bytes, so the base64 ends in a padded <code>==</code> quantum. Switching the alphabet re-encodes the same bytes with <code>toBase64({ alphabet })</code> before decoding.</p>
+  <p class="explain"><strong>Buffer slack.</strong> Each call writes at most the buffer's length. Only whole 3-byte groups are written: in Chrome for Testing 158 (2026-12-13) a 5-byte buffer received at most 3 bytes per call, and the leftover base64 stayed unread for the next call. The <em>written</em> column shows the count in your browser.</p>
 
-while (srcOffset &lt; base64String.length) {
-  const remaining = base64String.slice(srcOffset);
-
-  // setFromBase64 fills chunkBuf and tells you how far it got
-  const { read, written } = chunkBuf.setFromBase64(remaining, {
-    alphabet: 'base64',
-    lastChunkHandling: 'stop-before-partial'
-  });
-
-  decoded.push(...chunkBuf.slice(0, written));
-  srcOffset    += read;   // advance source pointer by chars consumed
-  totalWritten += written;
-
-  if (read === 0) break;  // no progress — shouldn't happen with valid input
+  <pre><code>// Decode a stream of base64 text slices into a fixed buffer
+const buf = new Uint8Array(bufferSize);
+let held = '';                       // unfinished quantum from the last slice
+for await (const slice of base64TextStream) {
+  let input = held + slice;
+  while (true) {
+    const { read, written } = buf.setFromBase64(input, {
+      alphabet, lastChunkHandling: 'stop-before-partial',
+    });
+    out.push(...buf.subarray(0, written));
+    input = input.slice(read);
+    if (read === 0 || input.length === 0) break;   // nothing more decodable yet
+  }
+  held = input;                      // 1-3 chars wait for the next slice
 }
-
-const result = new Uint8Array(decoded);
-// result holds the fully decoded bytes</code></pre>
+// End of stream: anything still held is a truncated payload.
+if (held) buf.setFromBase64(held, { alphabet, lastChunkHandling: 'strict' }); // throws</code></pre>
 
   <section>
     <h2>see also</h2>
@@ -206,109 +214,112 @@ const result = new Uint8Array(decoded);
 </main>
 
 <script>
-  // Generate random bytes and return their base64 encoding
-  function makePayload(byteCount, alphabet) {
-    const bytes = crypto.getRandomValues(new Uint8Array(byteCount));
-    return { bytes, b64: bytes.toBase64({ alphabet }) };
+  const supported = typeof Uint8Array.prototype.setFromBase64 === 'function' &&
+                    typeof Uint8Array.prototype.toBase64 === 'function';
+  window.showcaseTelemetry?.support('Uint8Array.prototype.setFromBase64', supported ? 'supported' : 'unsupported', {});
+  const runBtn = document.getElementById('run-btn');
+  const newBtn = document.getElementById('new-btn');
+  const sum = document.getElementById('summary');
+  const PAYLOAD_BYTES = 61; // not a multiple of 3, so the tail is a padded quantum
+
+  let payloadBytes = null;
+  function newPayload() { payloadBytes = crypto.getRandomValues(new Uint8Array(PAYLOAD_BYTES)); }
+
+  function sliceStream(text, size) {
+    let pos = 0;
+    return new ReadableStream({
+      pull(controller) {
+        if (pos >= text.length) { controller.close(); return; }
+        controller.enqueue(text.slice(pos, pos + size));
+        pos += size;
+      },
+    });
   }
 
-  let currentPayload = null;
-
-  function generateAndRun() {
-    currentPayload = null;
-    runDemo();
-  }
-
-  function runDemo() {
-    const chunkSize = Math.max(4, parseInt(document.getElementById('chunk-size').value, 10) || 16);
-    const alphabet  = document.getElementById('encoding').value;
-
-    if (!currentPayload) {
-      currentPayload = makePayload(60, alphabet);
-    }
-
-    const { bytes: originalBytes, b64: b64String } = currentPayload;
-
-    document.getElementById('source-box').textContent = b64String;
-    document.getElementById('b64-len').textContent    = b64String.length;
-
-    // Clear log
-    const log = document.getElementById('chunk-log');
-    log.innerHTML = `<div class="chunk-head">
-      <span>#</span>
-      <span class="col-read">read</span>
-      <span class="col-written">written</span>
-      <span>decoded bytes (hex)</span>
-    </div>`;
-
-    // Chunk-by-chunk decoding using setFromBase64
-    const chunkBuf   = new Uint8Array(chunkSize);
-    let srcOffset    = 0;
-    let totalWritten = 0;
-    let chunkIndex   = 0;
-    const allDecoded = [];
-
-    while (srcOffset < b64String.length) {
-      const remaining = b64String.slice(srcOffset);
-
-      let read = 0, written = 0;
-      try {
-        const result = chunkBuf.setFromBase64(remaining, {
-          alphabet,
-          lastChunkHandling: 'stop-before-partial',
-        });
-        read    = result.read;
-        written = result.written;
-      } catch (e) {
-        appendRow(log, ++chunkIndex, 0, 0, `ERROR: ${e.message}`);
-        break;
-      }
-
-      if (read === 0 && written === 0) break; // EOF
-
-      const slice = chunkBuf.slice(0, written);
-      const hexStr = slice.toHex();
-      allDecoded.push(...slice);
-
-      srcOffset    += read;
-      totalWritten += written;
-      appendRow(log, ++chunkIndex, read, written, hexStr);
-
-      if (read === 0) break;
-    }
-
-    // Verify round-trip
-    const recovered  = new Uint8Array(allDecoded);
-    const match      = recovered.length === originalBytes.length &&
-                       recovered.every((b, i) => b === originalBytes[i]);
-
-    const sum = document.getElementById('summary');
-    if (match) {
-      sum.innerHTML =
-        `<span class="ok">✓ Round-trip verified.</span> ` +
-        `${chunkIndex} chunks · ` +
-        `<span class="highlight-read">${b64String.length} base64 chars read</span> · ` +
-        `<span class="highlight-written">${totalWritten} bytes written</span> · ` +
-        `${originalBytes.length} original bytes.`;
-    } else {
-      sum.innerHTML =
-        `<span class="err">✗ Mismatch.</span> Got ${recovered.length} bytes, expected ${originalBytes.length}.`;
-    }
-  }
-
-  function appendRow(log, index, read, written, hexStr) {
+  function appendRow(log, cells, held) {
     const row = document.createElement('div');
-    row.className = 'chunk-row';
-    row.innerHTML =
-      `<span>${index}</span>` +
-      `<span class="col-read">${read}</span>` +
-      `<span class="col-written">${written}</span>` +
-      `<span>${hexStr}</span>`;
+    row.className = 'chunk-row' + (held ? ' held' : '');
+    for (const [text, cls] of cells) {
+      const span = document.createElement('span');
+      if (cls) span.className = cls;
+      span.textContent = text;
+      row.appendChild(span);
+    }
     log.appendChild(row);
   }
 
-  // Run on load with default settings
-  window.addEventListener('DOMContentLoaded', runDemo);
+  let runId = 0;
+  async function runDemo() {
+    const myRun = ++runId;
+    const bufferSize = Math.max(4, parseInt(document.getElementById('chunk-size').value, 10) || 16);
+    const sliceSize  = Math.max(1, parseInt(document.getElementById('slice-size').value, 10) || 10);
+    const alphabet   = document.getElementById('encoding').value;
+    if (!payloadBytes) newPayload();
+
+    // Re-encode the stored bytes with the selected alphabet every run.
+    const b64 = payloadBytes.toBase64({ alphabet });
+    document.getElementById('source-box').textContent = b64;
+    document.getElementById('b64-len').textContent = b64.length;
+
+    const log = document.getElementById('chunk-log');
+    log.replaceChildren(log.firstElementChild);
+
+    const buf = new Uint8Array(bufferSize);
+    const out = [];
+    let held = '', calls = 0, heldEvents = 0, maxWritten = 0;
+    const reader = sliceStream(b64, sliceSize).getReader();
+    try {
+      while (true) {
+        const { value: slice, done } = await reader.read();
+        if (myRun !== runId) return;
+        if (done) break;
+        let input = held + slice;
+        while (true) {
+          const sent = input;
+          const { read, written } = buf.setFromBase64(sent, { alphabet, lastChunkHandling: 'stop-before-partial' });
+          calls++;
+          maxWritten = Math.max(maxWritten, written);
+          out.push(...buf.subarray(0, written));
+          input = sent.slice(read);
+          const holding = read === 0 || input.length === 0 ? input : '';
+          if (holding) heldEvents++;
+          appendRow(log, [[String(calls)], [JSON.stringify(sent)], [String(read), 'col-read'], [String(written), 'col-written'], [holding ? JSON.stringify(holding) : '—'], [buf.subarray(0, written).toHex() || '(none)']], !!holding);
+          if (read === 0 || input.length === 0) break;
+        }
+        held = input;
+      }
+      if (held) {
+        // Truncated payload: strict mode on the leftover must throw.
+        buf.setFromBase64(held, { alphabet, lastChunkHandling: 'strict' });
+      }
+    } catch (e) {
+      sum.innerHTML = '';
+      const err = document.createElement('span');
+      err.className = 'err';
+      err.textContent = `✗ setFromBase64 threw ${e.name}: ${e.message}`;
+      sum.appendChild(err);
+      return;
+    }
+
+    const recovered = new Uint8Array(out);
+    const match = recovered.length === payloadBytes.length && recovered.every((b, i) => b === payloadBytes[i]);
+    window.showcaseTelemetry?.assert('stream-roundtrip', match, { alphabet, bufferSize, sliceSize });
+    sum.innerHTML = match
+      ? `<span class="ok">✓ Round-trip verified (${alphabet}).</span> ${calls} setFromBase64 calls · ` +
+        `${heldEvents} times a partial quantum was held for the next slice · largest single write ${maxWritten} bytes into a ${bufferSize}-byte buffer · ${payloadBytes.length} bytes recovered.`
+      : `<span class="err">✗ Mismatch.</span> Got ${recovered.length} bytes, expected ${payloadBytes.length}.`;
+  }
+
+  if (!supported) {
+    runBtn.disabled = true;
+    newBtn.disabled = true;
+    sum.innerHTML = '<span class="err">Uint8Array.prototype.setFromBase64 is not available in this browser (Chrome shipped it in 140), so nothing is decoded here. The code sample shows the loop.</span>';
+  } else {
+    runBtn.addEventListener('click', runDemo);
+    newBtn.addEventListener('click', () => { newPayload(); runDemo(); });
+    document.getElementById('encoding').addEventListener('change', runDemo);
+    runDemo();
+  }
 </script>
 </body>
 </html>
