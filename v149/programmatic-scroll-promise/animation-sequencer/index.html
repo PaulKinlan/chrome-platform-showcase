@@ -124,37 +124,32 @@
 
   <div class="controls">
     <button class="ctrl-btn primary" id="run-btn">▶ Run sequence</button>
+    <button class="ctrl-btn secondary" id="interrupt-btn" disabled>⚡ Interrupt</button>
     <button class="ctrl-btn secondary" id="reset-btn">↺ Reset</button>
-    <span class="status-line" id="status">Ready</span>
+    <span class="status-line" id="status" role="status">Ready</span>
   </div>
 
   <div class="sequence-container" id="seq-container">
     <div class="sequence-inner" id="seq-inner"></div>
   </div>
 
-  <pre><code>// Chrome 149+: await each scroll step
-async function runSequence(panels) {
+  <pre><code>// Chrome 150+: scrollTo() returns a Promise; await each step
+let runId = 0;
+async function runSequence(container, panels) {
+  const myRun = ++runId;               // Reset bumps runId
   for (const panel of panels) {
-    // scrollIntoView now returns a Promise
-    await panel.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'start',
-      block: 'nearest',
-    });
-
-    // Or use scrollTo on the container:
-    const { interrupted } = await container.scrollTo({
+    const result = await container.scrollTo({
       left: panel.offsetLeft,
       behavior: 'smooth',
     });
-
-    if (interrupted) break; // user scrolled away
-
-    await delay(1000); // pause between panels
+    if (myRun !== runId) return;       // a Reset superseded this run
+    if (result?.interrupted) return;   // another scroll cut this one short
+    await delay(1000);                 // pause between panels
+    if (myRun !== runId) return;
   }
 }
 
-// Before Chrome 149: fragile setTimeout approach
+// Before Chrome 150: fragile setTimeout approach
 function runSequenceBefore(panels) {
   panels.forEach((panel, i) => {
     setTimeout(() => panel.scrollIntoView({ behavior: 'smooth' }),
@@ -198,26 +193,43 @@ function runSequenceBefore(panels) {
       return panel;
     });
 
-    const supportsPromise = typeof seqContainer.scrollTo({top:0,behavior:'smooth'})?.then === 'function';
+    const interruptBtn = document.getElementById('interrupt-btn');
+    const supportsPromise = seqContainer.scrollTo({ left: 0, behavior: 'instant' }) instanceof Promise;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const behavior = () => (reduceMotion.matches ? 'instant' : 'smooth');
+    window.showcaseTelemetry?.support('Element.scrollTo() returns Promise', supportsPromise ? 'supported' : 'unsupported', {});
+    if (!supportsPromise) statusEl.textContent = 'Ready — scrollTo() returns undefined in this browser, so the sequence falls back to a 600 ms timer (labelled as fallback).';
 
     function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
 
     async function scrollToPanel(panel) {
       const left = panel.offsetLeft;
       if (supportsPromise) {
-        return seqContainer.scrollTo({ left, behavior: 'smooth' });
-      } else {
-        seqContainer.scrollTo({ left, behavior: 'smooth' });
-        await delay(600);
-        return { interrupted: false };
+        const pending = seqContainer.scrollTo({ left, behavior: behavior() });
+        inFlight = true;
+        if (interruptArmed) { interruptArmed = false; setTimeout(interruptNow, 60); }
+        const result = await pending;
+        inFlight = false;
+        return result;
       }
+      seqContainer.scrollTo({ left, behavior: behavior() });
+      await delay(600);
+      return { interrupted: false, fallback: true };
     }
 
-    let running = false;
+    // Each run gets a token; Reset bumps it so a superseded loop stops writing state.
+    let runId = 0;
+    function finish(message) {
+      statusEl.textContent = message;
+      runBtn.disabled = false;
+      interruptBtn.disabled = true;
+    }
+
     runBtn.addEventListener('click', async () => {
-      if (running) return;
-      running = true;
+      const myRun = ++runId;
+      interruptArmed = false;
       runBtn.disabled = true;
+      interruptBtn.disabled = false;
       panelEls.forEach(p => p.classList.remove('active', 'done'));
 
       for (let i = 0; i < panelEls.length; i++) {
@@ -225,24 +237,41 @@ function runSequenceBefore(panels) {
         panel.classList.add('active');
         statusEl.textContent = `Scrolling to Step ${i + 1}…`;
         const result = await scrollToPanel(panel);
+        if (myRun !== runId) return;
         if (result && result.interrupted) {
-          statusEl.textContent = 'Interrupted — sequence stopped.';
-          break;
+          panel.classList.remove('active');
+          finish(`Interrupted at Step ${i + 1} — scrollTo() resolved with { interrupted: true }. Sequence stopped.`);
+          window.showcaseTelemetry?.assert('sequence-interrupted-stops', true, { step: i + 1 });
+          return;
         }
-        statusEl.textContent = `Step ${i + 1} reached.`;
+        statusEl.textContent = `Step ${i + 1} reached${result?.fallback ? ' (timer fallback)' : ''}.`;
         await delay(900);
+        if (myRun !== runId) return;
         panel.classList.remove('active');
         panel.classList.add('done');
       }
-      statusEl.textContent = 'Sequence complete.';
-      running = false;
-      runBtn.disabled = false;
+      finish('Sequence complete — every scrollTo() resolved with { interrupted: false }.');
+      window.showcaseTelemetry?.assert('sequence-complete', panelEls.every(p => p.classList.contains('done')), {});
+    });
+
+    // A second scroll on the same container aborts the smooth scroll in flight
+    // and resolves its promise with { interrupted: true }.
+    let inFlight = false, interruptArmed = false;
+    function interruptNow() { seqContainer.scrollBy({ left: -40, behavior: 'instant' }); }
+    interruptBtn.addEventListener('click', () => {
+      if (inFlight) { interruptNow(); return; }
+      // Between steps the loop is in a setTimeout pause, not a scroll, so there is
+      // nothing to interrupt yet: fire the instant scroll 60 ms into the next one.
+      interruptArmed = true;
+      statusEl.textContent = 'No scroll in flight (pausing) — the next scrollTo() will be interrupted 60 ms in.';
     });
 
     resetBtn.addEventListener('click', () => {
-      seqContainer.scrollTo({ left: 0, behavior: 'smooth' });
+      runId++;
+      interruptArmed = false;
+      seqContainer.scrollTo({ left: 0, behavior: 'instant' });
       panelEls.forEach(p => p.classList.remove('active', 'done'));
-      statusEl.textContent = 'Ready';
+      finish('Ready');
     });
   </script>
 </main>

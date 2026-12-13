@@ -154,11 +154,11 @@
     <p class="lede">Build a chapter-by-chapter reader tour. When the user interrupts a scroll mid-flight the promise resolves with <code>{ interrupted: true }</code> — the app catches that, shows a recovery bar, and offers to retry the interrupted step or cancel the tour.</p>
   </header>
 
-  <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;font-family:var(--font-mono);">Click anywhere inside the reader to interrupt the current scroll.</p>
+  <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;font-family:var(--font-mono);">Press <strong>⚡ Interrupt</strong> to issue an instant <code>scrollBy()</code> on the reader while a chapter scroll is in flight. A real user interruption — mouse wheel, touch drag, or arrow keys with focus in the reader — cuts the smooth scroll the same way.</p>
   <div class="reader" id="reader">
     <div class="chapter" id="ch-0">
       <h3>Chapter 1 · Introduction</h3>
-      <p>Before Chrome 149, there was no reliable way to know when a smooth scroll finished. Developers guessed with <code>setTimeout</code> — always too short or too long.</p>
+      <p>Before Chrome 150, there was no reliable way to know when a smooth scroll finished. Developers guessed with <code>setTimeout</code> — always too short or too long.</p>
     </div>
     <div class="chapter" id="ch-1">
       <h3>Chapter 2 · The Promise Shape</h3>
@@ -177,7 +177,7 @@
       <p>The scroll promise turns a fire-and-forget action into a first-class async operation that can be composed, retried, and wired into any flow. That's the upgrade.</p>
     </div>
   </div>
-  <div class="recovery-bar" id="recoveryBar">
+  <div class="recovery-bar" id="recoveryBar" role="alert">
     <span id="recoveryMsg">Scroll interrupted.</span>
     <span>
       <button class="r-btn" id="resumeBtn">Resume</button>
@@ -190,6 +190,7 @@
       <div class="btn-row">
         <button class="btn primary" id="startBtn">▶ Start tour</button>
         <button class="btn danger" id="stopBtn" disabled>■ Stop</button>
+        <button class="btn" id="interruptBtn" disabled>⚡ Interrupt</button>
       </div>
       <div class="status-box" id="statusBox">
         <div class="row"><span class="lbl">State:</span><span class="val neutral" id="stateVal">idle</span></div>
@@ -228,6 +229,7 @@
       <li><a href="../scroll-monitor/">Scroll Monitor</a> — observe promise resolution live</li>
       <li><a href="../concurrent-scroll-race/">Concurrent Scroll Race</a> — see which scroll wins when several compete</li>
       <li><a href="../guided-tour/">Guided Tour</a> — 5-stop tour with adjustable pace</li>
+      <li><a href="https://chromestatus.com/feature/5082138340491264" target="_blank" rel="noopener">ChromeStatus entry</a></li>
     </ul>
   </section>
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
@@ -253,6 +255,7 @@
     } catch(e) { return false; }
   }
   const supported = hasPromise();
+  window.showcaseTelemetry?.support('Element.scrollTo() returns Promise', supported ? 'supported' : 'unsupported', {});
 
   function ts() {
     return new Date().toLocaleTimeString('en',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -273,9 +276,23 @@
     const running = state==='scrolling'||state==='paused';
     document.getElementById('startBtn').disabled = running;
     document.getElementById('stopBtn').disabled = !running;
+    document.getElementById('interruptBtn').disabled = state!=='scrolling';
   }
 
+  let runId = 0, inFlight = false, interruptArmed = false;
+  function interruptNow() {
+    reader.scrollBy({ top: 30, behavior: 'instant' });
+    addLog('⚡ instant scrollBy() issued on the reader', 'info');
+  }
+  document.getElementById('interruptBtn').addEventListener('click', () => {
+    if (inFlight) { interruptNow(); return; }
+    interruptArmed = true;
+    addLog('No scroll in flight (pausing between chapters) — the next chapter scroll will be interrupted 60 ms in', 'info');
+  });
+
   async function startTour(from=0) {
+    const myRun = ++runId;
+    interruptArmed = false;
     tourRunning = true;
     tourAborted = false;
     recoveryBar.classList.remove('visible');
@@ -293,7 +310,11 @@
       let result;
       const p = reader.scrollTo({ top: chapters[i].offsetTop, behavior: 'smooth' });
       if (supported && p && typeof p.then === 'function') {
+        inFlight = true;
+        if (interruptArmed) { interruptArmed = false; setTimeout(interruptNow, 60); }
         result = await p;
+        inFlight = false;
+        if (myRun !== runId) return;
       } else {
         await new Promise(r => setTimeout(r, 700));
         result = { interrupted: false };
@@ -310,16 +331,20 @@
         chapters[i].classList.remove('active');
         document.getElementById('recoveryMsg').textContent = `Chapter ${i+1} scroll interrupted.`;
         recoveryBar.classList.add('visible');
+        document.getElementById('resumeBtn').focus({ preventScroll: true });
+        window.showcaseTelemetry?.assert('recovery-on-interrupt', recoveryBar.classList.contains('visible'), { chapter: i + 1 });
         await new Promise(r => { resumeFn = r; });
-        if (tourAborted) break;
+        if (tourAborted || myRun !== runId) return;
         retryCount++;
         setVal('retryVal', retryCount);
         addLog(`↩ Retrying chapter ${i+1}`, 'info');
         setUI('scrolling');
+        document.getElementById('interruptBtn').focus({ preventScroll: true });
         // i stays the same → retry
       } else if (!interrupted) {
         addLog(`✓ Chapter ${i+1} done`, 'ok');
         await new Promise(r => setTimeout(r, 600));
+        if (myRun !== runId) return;
         chapters[i].classList.remove('active');
         chapters[i].classList.add('done');
         i++;
@@ -339,6 +364,7 @@
   document.getElementById('startBtn').addEventListener('click', () => startTour(0));
   document.getElementById('stopBtn').addEventListener('click', () => {
     tourAborted = true;
+    runId++;
     recoveryBar.classList.remove('visible');
     if (resumeFn) { resumeFn(); resumeFn = null; }
     chapters.forEach(c => c.classList.remove('active','done'));
@@ -352,6 +378,7 @@
   });
   document.getElementById('cancelBtn').addEventListener('click', () => {
     tourAborted = true;
+    runId++;
     recoveryBar.classList.remove('visible');
     if (resumeFn) { resumeFn(); resumeFn = null; }
     chapters.forEach(c => c.classList.remove('active','done'));
@@ -361,7 +388,7 @@
   });
 
   if (!supported) {
-    addLog('Note: Chrome 149+ required for live promise results. Running with fallback timing.', 'info');
+    addLog('Fallback: reader.scrollTo() returned undefined here (scroll promises shipped in Chrome 150), so chapters advance on a 700 ms timer and can never report { interrupted: true }.', 'info');
   }
 })();
 </script>
