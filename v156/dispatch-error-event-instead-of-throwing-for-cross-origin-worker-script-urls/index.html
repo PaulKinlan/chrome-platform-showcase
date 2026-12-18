@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dispatch error event instead of throwing for cross-origin worker script URLs — Chrome 156 — chrome platform showcase</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="./wk.css">
+</head>
+<body>
+<!--
+RESEARCH RECORD (daily build routine, 2026-12-18)
+Feature id: 5174660823121920 · listing name "Dispatch error event instead of throwing for cross-origin worker script URLs" ·
+  listed in milestone 156 · Miscellaneous · Blink>Workers · "Chromium catches up" · owner blee@igalia.com · bug crbug.com/40676421.
+  ChromeStatus Chrome status: Proposed. Firefox and Safari: shipping (pass the WPTs).
+Spec: HTML new Worker(scriptURL) / new SharedWorker(scriptURL) (html.spec.whatwg.org/#dom-worker); fetch failures are reported by
+  firing "error" at the worker. Resolved in whatwg/html issue 337 (the explainer link).
+Implementation (Chromium main, 2026-12-18): AbstractWorker::ResolveURL throws SecurityError when
+  !GetSecurityOrigin()->CanReadContent(script_url) unless runtime feature NoSynchronousThrowForCrossOriginBlockedWorker is on;
+  with it on, AbstractWorker::CheckCanReadScriptURLForNoThrow logs a console error and DedicatedWorker::Start /
+  SharedWorker::Create post OnScriptLoadStartFailed / DispatchErrorEvent on the kInternalLoading task runner, which fires
+  Event::CreateCancelable("error"). runtime_enabled_features.json5: status "experimental" on main and on branch 8127 (Chrome 158).
+  The CSP case already works this way behind base::Feature kNoThrowForCSPBlockedWorker (FEATURE_ENABLED_BY_DEFAULT).
+Ground truth, 2026-12-18, CfT 158.0.8127.88 headless, Playwright: default throws SecurityError for Worker, module Worker and
+  SharedWorker with a cross-origin URL, from a sandboxed (opaque) iframe, and inside a dedicated worker; with the flag each
+  returns a worker and fires a plain cancelable non-bubbling Event "error" in the first task; window "error" never fires; no
+  request is made in either mode; SyntaxError for unparsable URLs is unchanged; opaque-origin SharedWorker still throws
+  (separate check); CSP worker-src 'none' fires an event in both modes; blob:null and data: workers start from a sandbox.
+Use-case portfolio:
+  1. starter      -> start (the real constructor call for each constructor, with a handler for both orders)
+  2. boundary     -> failure-matrix (7 URL/context rows x 3 constructors: page, sandboxed iframe, CSP iframe, nested worker)
+  3. migration    -> legacy-loader (try/catch-only loader hangs under the new order; promise loader with error + timeout)
+  4. composition  -> sandboxed-widget (opaque-origin embed + postMessage + blob: worker + CSS Custom Highlight API on page text)
+Not applicable: a server angle (the check happens before any request, so no header changes the outcome); OffscreenCanvas or
+  other worker payloads add nothing, because the change is only in how construction fails.
+-->
+<main>
+  <p class="crumbs"><a href="/v156/">&larr; Chrome 156</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v156 · miscellaneous · workers</p>
+    <h1>Dispatch error event instead of throwing for cross-origin worker script URLs</h1>
+    <p class="lede">When a page constructs a <code>Worker</code> or <code>SharedWorker</code> with a script URL its origin cannot read, Chrome throws a <code>SecurityError</code> from the constructor. The HTML spec, Firefox and Safari return the worker and fire an <code>error</code> event at it instead. Chrome is switching to the spec behaviour, the same way it already handles workers blocked by Content Security Policy. Code that only wraps the constructor in <code>try</code>/<code>catch</code> stops seeing the failure.</p>
+  </header>
+
+  <div class="flag-banner" role="note">
+    <strong>Experimental in Chrome (checked 2026-12-18).</strong> Runtime feature <code>NoSynchronousThrowForCrossOriginBlockedWorker</code> has status <code>experimental</code> on Chromium main and in Chrome 158. Turn it on with <code>chrome://flags/#enable-experimental-web-platform-features</code>, or launch Chrome with <code>--enable-blink-features=NoSynchronousThrowForCrossOriginBlockedWorker</code>. Each concept probes your browser with a real constructor call.
+  </div>
+
+  <section><h2>concepts</h2><ol class="demo-list">
+    <li class="demo-card">
+      <h3><a href="./start/">Throw or error event?</a></h3>
+      <p>Track A starter: <code>new Worker</code>, module <code>Worker</code> and <code>SharedWorker</code> with a cross-origin URL, a same-origin control, and a ten-line handler that works in both orders.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./failure-matrix/">Every way a worker can fail to start</a></h3>
+      <p>Boundary tests: 21 constructor calls across cross-origin URLs, a sandboxed iframe, CSP <code>worker-src 'none'</code>, a nested worker, a bad MIME type and an unparsable URL. Which still throw, and does a blocked URL now look like a failed fetch?</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./legacy-loader/">The loader that waits forever</a></h3>
+      <p>Migration: a CDN worker loader with only a <code>try</code>/<code>catch</code> fallback hangs once the constructor stops throwing. A promise loader that also listens for <code>error</code> and times out keeps working.</p>
+    </li>
+    <li class="demo-card">
+      <h3><a href="./sandboxed-widget/">A sandboxed widget that needs a worker</a></h3>
+      <p>Composition: an opaque-origin embed detects the failure either way, gets the worker source from its host by <code>postMessage</code>, runs it from a <code>blob:</code> URL, and the host highlights the result in the page with the Custom Highlight API.</p>
+    </li>
+  </ol></section>
+
+  <section id="why"><h2>why it shipped</h2>
+    <p>The HTML spec treats a script URL the creator cannot read like any other fetch failure: the constructor returns, and an <code>error</code> event follows. WHATWG settled this in <a href="https://github.com/whatwg/html/issues/337" target="_blank" rel="noopener">html issue 337</a>, and Firefox and WebKit pass the web-platform-tests. Chrome's synchronous throw made the same code behave differently across browsers, most visibly in opaque-origin contexts such as sandboxed iframes and <code>data:</code> URL documents, where every http(s) worker URL is unreadable.</p>
+  </section>
+
+  <section><h2>references</h2><ul>
+    <li><a href="https://chromestatus.com/feature/5174660823121920" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+    <li><a href="https://html.spec.whatwg.org/#dom-worker" target="_blank" rel="noopener">Spec: HTML, the Worker constructor</a></li>
+    <li><a href="https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker" target="_blank" rel="noopener">Spec: HTML, the SharedWorker constructor</a></li>
+    <li><a href="https://fetch.spec.whatwg.org/#fetching" target="_blank" rel="noopener">Spec: Fetch, fetching</a></li>
+    <li><a href="https://github.com/whatwg/html/issues/337" target="_blank" rel="noopener">Explainer: whatwg/html issue 337</a></li>
+    <li><a href="https://issues.chromium.org/issues/40676421" target="_blank" rel="noopener">Chromium bug 40676421</a></li>
+    <li><a href="https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/core/workers/abstract_worker.cc" target="_blank" rel="noopener">Chromium source: abstract_worker.cc</a></li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Worker/Worker" target="_blank" rel="noopener">MDN: Worker() constructor</a></li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Worker/error_event" target="_blank" rel="noopener">MDN: Worker error event</a></li>
+  </ul></section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+</body>
+</html>

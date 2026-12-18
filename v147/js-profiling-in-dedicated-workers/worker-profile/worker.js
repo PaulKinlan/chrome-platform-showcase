@@ -11,7 +11,7 @@ self.addEventListener("message", async (e) => {
 
   if (typeof self.Profiler !== "function") {
     report(
-      "Profiler not available in this worker. The main-thread Profiler (Blink feature ProfilerAPI) is stable; the worker-global Profiler (Blink feature ProfilerAPIForDedicatedWorker) is experimental and off by default. Launch Chrome with --enable-blink-features=ProfilerAPIForDedicatedWorker, or enable chrome://flags/#enable-experimental-web-platform-features, to get the worker API. This page is already served with Document-Policy: js-profiling.",
+      "Profiler not available in this worker. The main-thread Profiler (Blink feature ProfilerAPI) is stable; the worker-global Profiler (Blink feature ProfilerAPIForDedicatedWorker) is experimental and off by default. Launch Chrome with --enable-blink-features=ProfilerAPIForDedicatedWorker,DocumentPolicyInDedicatedWorker (both are needed), or enable chrome://flags/#enable-experimental-web-platform-features, to get the worker API. This page is already served with Document-Policy: js-profiling.",
     );
     return;
   }
@@ -23,7 +23,7 @@ self.addEventListener("message", async (e) => {
     report(
       "Worker Profiler API is present (ProfilerAPIForDedicatedWorker is enabled) but construction failed: " +
         (err && err.name ? err.name + ": " + err.message : String(err)) +
-        " — Chrome 152 does not enable Document Policy inside the dedicated-worker context, so the worker cannot profile here even with the flag. The main-thread Profiler on this page works.",
+        " — Document Policy inside dedicated workers is a second runtime flag, DocumentPolicyInDedicatedWorker. Add it (--enable-blink-features=ProfilerAPIForDedicatedWorker,DocumentPolicyInDedicatedWorker, measured working on Chrome 160 and 161 on 2026-12-14) or use chrome://flags/#enable-experimental-web-platform-features on Chrome 161+. The main-thread Profiler on this page works.",
     );
     return;
   }
