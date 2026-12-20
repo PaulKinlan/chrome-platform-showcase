@@ -44,6 +44,10 @@ import { handleFeatureRequest as s38 } from "../v156/compression-dictionary-tran
 import { handleFeatureRequest as s39 } from "../v157/connection-allowlists-embedded-enforcement/_server.ts";
 import { handleFeatureRequest as s40 } from "../v157/global-privacy-control-in-chrome/_server.ts";
 import { handleFeatureRequest as s41 } from "../v158/spec-compliant-xml-mime-type-detection/_server.ts";
+import { handleFeatureRequest as s42 } from "../v162/performance-now-in-audioworkletglobalscope/_server.ts";
+import { handleFeatureRequest as s43 } from "../v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy/_server.ts";
+import { handleFeatureRequest as s44 } from "../v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices/_server.ts";
+import { handleFeatureRequest as s45 } from "../v162/trusted-types-support-in-csp-embedded-enforcement/_server.ts";
 
 export const GENERATED_FEATURE_SERVERS: Record<string, FeatureServerHandler> = {
   "v130/compression-dictionary-transport-with-shared-brotli-and-shared-zstandard": s0,
@@ -88,4 +92,8 @@ export const GENERATED_FEATURE_SERVERS: Record<string, FeatureServerHandler> = {
   "v157/connection-allowlists-embedded-enforcement": s39,
   "v157/global-privacy-control-in-chrome": s40,
   "v158/spec-compliant-xml-mime-type-detection": s41,
+  "v162/performance-now-in-audioworkletglobalscope": s42,
+  "v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy": s43,
+  "v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices": s44,
+  "v162/trusted-types-support-in-csp-embedded-enforcement": s45,
 };
