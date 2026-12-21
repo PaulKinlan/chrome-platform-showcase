@@ -78,6 +78,19 @@ async function decryptFrame(frame) {
   }
 }
 
+// Does this build implement the receiving half of the spec's keyframerequest flow? Probed on the interface, not on
+// an instance: assigning t.onkeyframerequest creates an expando, after which `"onkeyframerequest" in t` is always
+// true. Chromium's rtc_rtp_script_transformer.idl (main, 2026-12-21) has no onkeyframerequest and does not inherit
+// EventTarget (TODO crbug.com/354881878).
+function keyFrameRequestSurface() {
+  const proto = typeof RTCRtpScriptTransformer === "function" ? RTCRtpScriptTransformer.prototype : null;
+  return {
+    onkeyframerequestOnPrototype: Boolean(proto && "onkeyframerequest" in proto),
+    transformerIsEventTarget: Boolean(proto && proto instanceof EventTarget),
+    keyFrameRequestEvent: typeof KeyFrameRequestEvent === "function",
+  };
+}
+
 self.onrtctransform = (event) => {
   const t = event.transformer;
   const side = (t.options && t.options.side) || "send";
@@ -106,7 +119,7 @@ self.onrtctransform = (event) => {
       controller.enqueue(frame);
     },
   })).pipeTo(t.writable).catch((e) => post({ ev: "pipe-error", side, error: errName(e) }));
-  post({ ev: "ready", side, hasGenerateKeyFrame: typeof t.generateKeyFrame === "function", hasSendKeyFrameRequest: typeof t.sendKeyFrameRequest === "function", hasOnKeyFrameRequest: "onkeyframerequest" in t });
+  post({ ev: "ready", side, hasGenerateKeyFrame: typeof t.generateKeyFrame === "function", hasSendKeyFrameRequest: typeof t.sendKeyFrameRequest === "function", ...keyFrameRequestSurface() });
 };
 
 async function newKey() {
@@ -117,6 +130,7 @@ self.onmessage = async (event) => {
   const m = event.data || {};
   if (m.cmd === "gen") return generate(m.side || "send", m.rid, m.label || "gen");
   if (m.cmd === "skfr") return requestFromReceiver(m.label || "skfr");
+  if (m.cmd === "surface") return post({ ev: "surface", label: m.label || "surface", ...keyFrameRequestSurface() });
   if (m.cmd === "gen-twice") {
     // Both calls in this one task, before either is awaited.
     generate("send", undefined, m.labels[0]);
