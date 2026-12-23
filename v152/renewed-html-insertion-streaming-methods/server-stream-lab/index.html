@@ -6,7 +6,7 @@
   <title>Server Stream Lab — Renewed HTML insertion methods — Chrome 152</title>
   <link rel="stylesheet" href="/public/styles.css">
   <style>
-    .workspace { display: grid; grid-template-columns: 280px 1fr; gap: var(--space-4); }
+    .workspace { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--space-4); }
     .panel, .preview {
       border: 2px solid var(--border-black);
       background: var(--bg-paper);
@@ -24,10 +24,14 @@
     }
     button { cursor: pointer; box-shadow: var(--thin-shadow); }
     .preview { min-height: 280px; }
+    main button, main select, main input[type="range"] { min-height: 44px; }
+    main button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .controls { align-content: start; }
+    .check { display: flex; align-items: center; min-height: 44px; }
     .stream-item { border: 1px solid var(--border-black); padding: var(--space-3); margin: 0 0 var(--space-3); }
     pre { overflow: auto; background: var(--bg-stone); border: 1px solid var(--border-black); padding: var(--space-3); }
     @media (max-width: 760px) {
-      .workspace { grid-template-columns: 1fr; }
+      .workspace { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -38,83 +42,150 @@
   <header class="lede-block">
     <p class="eyebrow">v152 · live route · streaming</p>
     <h1>Server Stream Lab</h1>
-    <p class="lede">Fetch a real chunked HTML response and render it as each chunk arrives. When
-      streaming HTML insertion methods are present, the page uses them; otherwise it falls back to a
-      visible incremental append so the behavior is still inspectable.</p>
+    <p class="lede">Fetch a chunked HTML response and pipe it into
+      <code>streamAppendHTML()</code>. Without that method the page inserts each chunk with
+      <code>insertAdjacentHTML()</code>, so you can see where the two differ.</p>
   </header>
 
   <section class="workspace">
     <div class="panel controls">
-      <label>Chunks
-        <input id="chunks" type="range" min="1" max="12" value="6">
-      </label>
-      <label>Delay per chunk
-        <input id="delay" type="range" min="0" max="1000" step="50" value="180">
-      </label>
+      <label for="chunks">Chunks</label>
+      <input id="chunks" type="range" min="1" max="12" value="6">
+      <output id="chunks-out" for="chunks">6</output>
+      <label for="delay">Delay per chunk</label>
+      <input id="delay" type="range" min="0" max="1000" step="50" value="180">
+      <output id="delay-out" for="delay">180 ms</output>
+      <label class="check"><input id="cut" type="checkbox"> Cut the text every 40 characters, mid-tag</label>
+      <label class="check"><input id="legacy" type="checkbox"> Use insertAdjacentHTML() per chunk</label>
       <button id="start" type="button">Start stream</button>
+      <button id="stop" type="button" disabled>Stop</button>
       <p id="support" class="note">checking support</p>
     </div>
     <div>
-      <div id="preview" class="preview" aria-live="polite"></div>
+      <div id="preview" class="preview" role="region" aria-label="Streamed HTML"></div>
+      <p id="result" role="status"></p>
       <h2>stream log</h2>
       <pre id="log">No stream yet.</pre>
     </div>
   </section>
 
   <section>
-    <h2>copyable route</h2>
-    <pre><code id="recipe"></code></pre>
+    <h2>code</h2>
+    <details class="show-code" data-code-label="fetch to streamAppendHTML">
+      <summary>Show the code (live page source)</summary>
+    </details>
   </section>
-<section><h2>feature reference</h2><p><a href="https://chromestatus.com/feature/5054329641893888" target="_blank" rel="noopener">ChromeStatus entry</a></p></section></main>
+
+  <section>
+    <h2>findings</h2>
+    <p>Chrome for Testing 159.0.8154.112 and 162.0.8231.0, 2026-12-22: cut mid-tag, <code>streamAppendHTML()</code> still builds one article with the right number of paragraphs. The per-chunk <code>insertAdjacentHTML()</code> path put none of the paragraphs inside the article, even with no mid-tag cuts: each call parses on its own, so the article closes at the end of the first chunk.</p>
+  </section>
+
+  <section>
+    <h2>references</h2>
+    <ul>
+      <li><a href="https://chromestatus.com/feature/5054329641893888" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://github.com/WICG/declarative-partial-updates/blob/main/dynamic-markup-revamped-explainer.md" target="_blank" rel="noopener">Explainer: dynamic markup revamped (WICG)</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
 
 <script>
-  const chunks = document.querySelector("#chunks");
-  const delay = document.querySelector("#delay");
-  const preview = document.querySelector("#preview");
-  const log = document.querySelector("#log");
-  const support = document.querySelector("#support");
-  const recipe = document.querySelector("#recipe");
-  const hasStreamAppend = "streamAppendHTML" in Element.prototype;
+  const $ = (id) => document.getElementById(id);
+  const preview = $("preview");
+  const hasStreamAppend = typeof Element.prototype.streamAppendHTML === "function";
+  let controller = null;
 
-  function updateRecipe() {
-    recipe.textContent = `const response = await fetch("../html-stream?chunks=${chunks.value}&delay=${delay.value}");
-const writer = element.streamAppendHTML().getWriter();
-await response.body.pipeTo(new WritableStream({
-  write(chunk) { return writer.write(chunk); },
-  close() { return writer.close(); }
-}));`;
+  // --- demo ---
+  async function streamHTML(url, element, { legacy, observe, signal }) {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = response.body
+      .pipeThrough(new TextDecoderStream()) // the sink takes strings, not bytes
+      .pipeThrough(observe); // logs chunks, and optionally re-cuts them
+    if (!legacy) {
+      const sanitizer = new Sanitizer();
+      sanitizer.allowAttribute("class"); // dropped by default, and the article is styled by it
+      await text.pipeTo(element.streamAppendHTML({ sanitizer }), { signal });
+      return "streamAppendHTML()";
+    }
+    await text.pipeTo(
+      new WritableStream({ write: (chunk) => element.insertAdjacentHTML("beforeend", chunk) }),
+      { signal },
+    );
+    return "insertAdjacentHTML() per chunk";
+  }
+  // --- /demo ---
+
+  function observer(log, cutAt) {
+    return new TransformStream({
+      transform(chunk, out) {
+        const size = cutAt || chunk.length;
+        for (let i = 0; i < chunk.length; i += size) {
+          out.enqueue(chunk.slice(i, i + size));
+        }
+        log(`${chunk.length} characters${cutAt ? ` in ${Math.ceil(chunk.length / size)} pieces` : ""}`);
+      },
+    });
   }
 
   async function start() {
-    preview.replaceChildren();
+    controller = new AbortController();
     const started = performance.now();
-    const response = await fetch(`../html-stream?chunks=${chunks.value}&delay=${delay.value}`);
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     const events = [];
-    if (hasStreamAppend && preview.streamAppendHTML) {
-      events.push("native streamAppendHTML path available");
-    } else {
-      events.push("fallback path: parsing each complete server chunk");
+    const log = (message) => {
+      events.push(`${Math.round(performance.now() - started)}ms: ${message}`);
+      $("log").textContent = events.join("\n");
+    };
+    const expected = Number($("chunks").value) + 1; // one <p> per chunk plus "complete"
+    preview.replaceChildren();
+    $("start").disabled = true;
+    $("stop").disabled = false;
+    $("result").textContent = "Streaming…";
+    try {
+      const path = await streamHTML(
+        `../html-stream?chunks=${$("chunks").value}&delay=${$("delay").value}`,
+        preview,
+        {
+          legacy: $("legacy").checked,
+          observe: observer(log, $("cut").checked ? 40 : 0),
+          signal: controller.signal,
+        },
+      );
+      const inside = preview.querySelectorAll(":scope > article > p").length;
+      log(`complete via ${path}`);
+      $("result").textContent =
+        `${path}: ${inside} of ${expected} paragraphs ended up inside the article.`;
+      if (path === "streamAppendHTML()") {
+        window.showcaseTelemetry?.assert("server-stream-structure", inside === expected, { inside, expected });
+      }
+    } catch (error) {
+      const stopped = controller.signal.aborted;
+      log(stopped ? "stopped" : `failed: ${error.message}`);
+      $("result").textContent = stopped
+        ? "Stopped. Whatever had been parsed stays in the page."
+        : `The stream failed (${error.message}). Press Start stream to retry.`;
+    } finally {
+      $("start").disabled = false;
+      $("stop").disabled = true;
     }
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const at = Math.round(performance.now() - started);
-      events.push(`${at}ms: ${value.length} characters`);
-      preview.insertAdjacentHTML("beforeend", value);
-      log.textContent = events.join("\n");
-    }
-    events.push(`${Math.round(performance.now() - started)}ms: complete`);
-    log.textContent = events.join("\n");
   }
 
-  support.textContent = hasStreamAppend
-    ? "Native streamAppendHTML is exposed."
-    : "Native streaming insertion is not exposed here; fallback is active.";
-  document.querySelector("#start").addEventListener("click", start);
-  chunks.addEventListener("input", updateRecipe);
-  delay.addEventListener("input", updateRecipe);
-  updateRecipe();
+  $("support").textContent = hasStreamAppend
+    ? "streamAppendHTML() is available and is used by default."
+    : "streamAppendHTML() is not available, so chunks go through insertAdjacentHTML(). It is on by default from Chrome 157.";
+  if (!hasStreamAppend) {
+    $("legacy").checked = true;
+    $("legacy").disabled = true;
+  }
+  window.showcaseTelemetry?.support("Element.prototype.streamAppendHTML", hasStreamAppend ? "supported" : "unsupported");
+  $("start").addEventListener("click", start);
+  $("stop").addEventListener("click", () => controller?.abort());
+  $("chunks").addEventListener("input", () => ($("chunks-out").value = $("chunks").value));
+  $("delay").addEventListener("input", () => ($("delay-out").value = `${$("delay").value} ms`));
 </script>
+<script type="module" src="/public/show-code.js"></script>
 </body>
 </html>

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play .ogv with WebCodecs and a canvas — Video in Ogg containers — Chrome 163</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../ogg.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="../">&larr; Intent to Deprecate and Remove: Video in Ogg containers (.ogv)</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v163 · media · track b · cross-api composition</p>
+    <h1>Play .ogv with WebCodecs and a canvas</h1>
+    <p class="lede">After the removal Chrome still plays the sound in an <code>.ogv</code>, and it still has a VP8 decoder. This player uses both: an <code>&lt;audio&gt;</code> element plays the file, and WebCodecs draws the matching frame on a canvas.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="note">
+    <strong>Still on by default in Chrome 162 (checked 2026-12-23).</strong> To see the removal now, start Chrome 162 or later with <code>--disable-features=OggVideo</code>. There is no <code>chrome://flags</code> entry. ChromeStatus lists the removal for 163.
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: a player that does not need Ogg video</h2>
+    <canvas class="media-box" id="screen" width="320" height="180" role="img" aria-label="Flower clip, drawn from decoded VP8 frames">A flower clip.</canvas>
+    <div class="controls">
+      <button type="button" id="play">Play</button>
+      <button type="button" class="secondary" id="gray" aria-pressed="false">Grayscale</button>
+    </div>
+    <div class="slider-row"><label for="seek">position</label><input type="range" id="seek" min="0" max="4" step="0.04" value="0"></div>
+    <p class="readout" id="status" role="status">Loading&hellip;</p>
+    <p class="readout" id="numbers">&nbsp;</p>
+    <audio id="sound" preload="auto"></audio>
+  </section>
+
+  <details class="show-code" data-code-label="Play .ogv with WebCodecs and a canvas">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol>
+      <li>The page downloads the <code>.ogv</code> once and splits it into packets.</li>
+      <li>The same bytes go to an <code>&lt;audio&gt;</code> element, which ignores the video track. Its <code>currentTime</code> is the clock.</li>
+      <li>On each animation frame the page draws the newest decoded frame that is due, closes the ones it passed and feeds more packets to the decoder. It keeps about a dozen frames waiting.</li>
+      <li>A seek resets the decoder and starts again from the key frame before the new position.</li>
+      <li>This suits a page that must keep playing files it cannot convert. If you can convert them, do that: it is simpler and uses less power.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="checks-heading">
+    <h2 id="checks-heading">Live checks</h2>
+    <details class="live-checks">
+      <summary>Run the checks in this browser</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Live check results">
+        <table class="checks-table">
+          <caption>Measured in this page when you open this panel</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Measured here</th><th scope="col">Result</th></tr></thead>
+          <tbody id="checks-body"><tr><td colspan="4">Running&hellip;</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p>Tested 2026-12-23 in headless Linux with Chrome for Testing 159.0.8154.112 and 162.0.8233.0, and with 162.0.8233.0 started with <code>--disable-features=OggVideo</code>. With <code>OggVideo</code> disabled in Chrome 162 the player shows the full clip, while a plain <code>&lt;video&gt;</code> on the same file has no picture. While playing, the drawn frame was never more than one frame (40 ms) behind the audio clock in headless Chrome 159 and 162. The audio element&rsquo;s own <code>duration</code> is wrong for this file at first (15.6 seconds), so the slider uses the length counted from the packets. Theora has no WebCodecs decoder, so this does not help those files. Battery cost: not verified.</p>
+    <ul>
+      <li><a href="../">All concepts for this removal</a></li>
+      <li><a href="../start/">Does this browser still play .ogv?</a></li>
+      <li><a href="../library-audit/">Audit an .ogv library</a></li>
+      <li><a href="../source-order/">Which &lt;source&gt; markup falls back?</a></li>
+      <li><a href="../remux-to-webm/">Turn an .ogv into WebM in the page</a></li>
+      <li><a href="https://chromestatus.com/feature/5176831859359744" target="_blank" rel="noopener">ChromeStatus entry (5176831859359744)</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../ogg-lib.js"></script>
+<script>
+  // --- demo ---
+  const screen2d = document.getElementById("screen").getContext("2d");
+  const sound = document.getElementById("sound");
+  let frames = []; // VP8 packets from the Ogg file
+  let waiting = []; // decoded, not drawn yet
+  let next = 0; // next packet to decode
+  let shown = -1; // time of the frame on screen, in ms
+  let skipTo = 0; // after a seek, drop frames before this time
+  let decoder = null;
+
+  function startDecoder(info) {
+    decoder = new VideoDecoder({
+      output: (frame) => waiting.push(frame),
+      error: (e) => fail("The decoder stopped: " + e.message),
+    });
+    decoder.configure({ codec: "vp8", codedWidth: info.width, codedHeight: info.height });
+  }
+  function feed() {
+    while (next < frames.length && waiting.length + decoder.decodeQueueSize < 12) {
+      const f = frames[next++];
+      decoder.decode(new EncodedVideoChunk({ type: f.key ? "key" : "delta", timestamp: Math.round(f.time * 1000), data: f.data }));
+    }
+  }
+  function draw(now) { // now: the audio clock in ms
+    let due = null;
+    while (waiting.length && waiting[0].timestamp / 1000 <= now + 1) {
+      due?.close();
+      due = waiting.shift();
+    }
+    if (!due) return;
+    if (due.timestamp / 1000 >= skipTo) {
+      screen2d.drawImage(due, 0, 0, screen2d.canvas.width, screen2d.canvas.height);
+      shown = due.timestamp / 1000;
+    }
+    due.close();
+  }
+  // --- /demo ---
+
+  const $ = (id) => document.getElementById(id);
+  let ready = false;
+  let length = 0;
+  let worst = 0;
+  let info = null;
+  function fail(message) {
+    ready = false;
+    $("play").disabled = $("seek").disabled = true;
+    $("status").textContent = message;
+  }
+  function restart(ms) {
+    for (const f of waiting) f.close();
+    waiting = [];
+    decoder.reset();
+    decoder.configure({ codec: "vp8", codedWidth: info.width, codedHeight: info.height });
+    next = 0;
+    frames.forEach((f, i) => { if (f.key && f.time <= ms + 1) next = i; });
+    // Drop everything before the frame that covers the new position.
+    skipTo = frames.reduce((t, f) => f.time <= ms + 1 ? f.time : t, 0);
+    shown = -1;
+  }
+  function tick() {
+    if (ready) {
+      const now = sound.currentTime * 1000;
+      feed();
+      draw(now);
+      const gap = shown < 0 ? null : Math.min(now, frames.at(-1).time) - shown;
+      if (!sound.paused && !sound.seeking && gap !== null) worst = Math.max(worst, gap);
+      if (!sound.paused) $("seek").value = sound.currentTime;
+      $("seek").setAttribute("aria-valuetext", sound.currentTime.toFixed(1) + " seconds");
+      $("numbers").textContent = "audio clock " + (now / 1000).toFixed(2) + " s, frame on screen " + (shown < 0 ? "none" : (shown / 1000).toFixed(2) + " s") + ", waiting " + waiting.length + ", largest gap while playing " + worst.toFixed(0) + " ms";
+    }
+    requestAnimationFrame(tick);
+  }
+  async function init() {
+    if (!("VideoDecoder" in window)) return fail("This browser has no WebCodecs VideoDecoder, so this player cannot run. The WebM conversion page works without it.");
+    const { supported } = await VideoDecoder.isConfigSupported({ codec: "vp8", codedWidth: 320, codedHeight: 180 });
+    if (!supported) return fail("This browser's VideoDecoder does not accept VP8.");
+    const buffer = await oggLab.fetchClip("vp8");
+    const track = oggLab.demux(buffer).find((t) => t.info.codec === "vp8");
+    frames = track.frames;
+    info = track.info;
+    length = track.duration / 1000;
+    $("seek").max = (length - 0.04).toFixed(2);
+    startDecoder(info);
+    const heard = await oggLab.observeAudio(sound, buffer);
+    if (!heard) return fail("The audio element could not load the sound from this .ogv, so there is no clock to follow.");
+    ready = true;
+    $("status").textContent = "Ready: " + frames.length + " VP8 packets, " + length.toFixed(1) + " seconds.";
+  }
+  $("play").addEventListener("click", async () => {
+    if (!ready) return;
+    if (!sound.paused) return sound.pause();
+    if (sound.ended || sound.currentTime >= length - 0.05) sound.currentTime = 0;
+    try {
+      await sound.play();
+    } catch (error) {
+      if (error.name !== "AbortError") $("status").textContent = "Playback was blocked: " + error.name + ".";
+    }
+  });
+  sound.addEventListener("play", () => { $("play").textContent = "Pause"; $("status").textContent = "Playing."; });
+  sound.addEventListener("pause", () => { $("play").textContent = "Play"; $("status").textContent = sound.ended ? "Finished." : "Paused."; });
+  sound.addEventListener("ended", () => {
+    window.showcaseTelemetry?.assert("canvas-follows-audio-clock", worst < 200, { worst: Math.round(worst) });
+  });
+  sound.addEventListener("seeking", () => { if (ready) restart(sound.currentTime * 1000); });
+  $("seek").addEventListener("input", (e) => { if (ready) sound.currentTime = Number(e.target.value); });
+  $("gray").addEventListener("click", (e) => {
+    const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+    e.currentTarget.setAttribute("aria-pressed", String(on));
+    $("screen").style.filter = on ? "grayscale(1)" : "";
+  });
+  requestAnimationFrame(tick);
+  const started = init().catch((e) => fail("Could not start: " + e.message));
+
+  async function checks() {
+    await started;
+    if (!ready) return [{ check: "The player started", expected: "ready", measured: $("status").textContent, pass: false }];
+    const rows = [];
+    for (const target of [2, 0.5, 3.2]) {
+      sound.pause();
+      sound.currentTime = target;
+      const limit = performance.now() + 4000;
+      await new Promise((done) => {
+        const poll = () => (Math.abs(shown - target * 1000) <= 41 || performance.now() > limit) ? done() : setTimeout(poll, 20);
+        setTimeout(poll, 50);
+      });
+      rows.push({ check: "Seek to " + target + " s draws the matching frame", expected: "within 40 ms", measured: (shown / 1000).toFixed(2) + " s", pass: Math.abs(shown - target * 1000) <= 41 });
+    }
+    const px = screen2d.getImageData(0, 0, 320, 180).data;
+    const colours = new Set();
+    for (let i = 0; i < px.length; i += 400) colours.add(px[i] + "," + px[i + 1] + "," + px[i + 2]);
+    rows.push({ check: "The canvas holds a real picture", expected: "more than 20 colours", measured: colours.size + " colours", pass: colours.size > 20 });
+    return rows;
+  }
+  document.querySelector("details.live-checks").addEventListener("toggle", async (e) => {
+    if (e.target.open) oggLab.renderChecks("checks-body", await checks());
+  });
+</script>
+</body>
+</html>
