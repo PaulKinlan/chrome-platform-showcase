@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="/public/styles.css">
   <style>
     .warn-block { background: var(--bg-stone); border: 2px solid var(--border-black); box-shadow: var(--thin-shadow); padding: var(--space-3) var(--space-4); font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-charcoal); margin: 0 0 var(--space-5); }
+    main button, main select, main input[type="range"] { min-height: 44px; }
+    main button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .bench-row .sub { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-charcoal); overflow-wrap: anywhere; }
     .warn-block strong { color: var(--accent-rose); }
     .controls { background: var(--bg-paper); border: 2px solid var(--border-black); box-shadow: var(--flat-shadow); padding: var(--space-4); margin: var(--space-4) 0; }
     .row { display: grid; grid-template-columns: 160px 1fr 80px; gap: var(--space-3); align-items: center; margin: var(--space-2) 0; }
@@ -41,6 +44,13 @@
       font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted);
       max-height: 140px; overflow: auto;
     }
+    @media (max-width: 640px) {
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row input[type=range] { grid-column: 1 / -1; grid-row: 2; }
+      .bench-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .bench-row .bar { grid-column: 1 / -1; grid-row: 2; }
+    }
+    .bench-row .label { overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -54,18 +64,19 @@
   </header>
 
   <div class="warn-block">
-    <strong>Local benchmark.</strong> Numbers reflect parse + layout cost in this browser tab. <code>streamAppendHTML</code> is the only path that lets the browser interleave parse and paint, which is why it wins on large incremental payloads.
+    <strong>Local benchmark.</strong> Each number is time spent in the insert call plus a forced layout, summed over all chunks. Waiting between chunks is not counted. The bar shows the median of 5 rounds after one warm-up, and a strategy that builds the wrong number of articles is marked invalid.
   </div>
 
   <section>
     <h2>workload</h2>
     <div class="controls">
-      <div class="row"><label>chunks</label><input type="range" id="chunks" min="1" max="80" value="20" aria-label="Chunks"><div class="v" id="vC">20</div></div>
-      <div class="row"><label>items / chunk</label><input type="range" id="items" min="1" max="60" value="20" aria-label="Items"><div class="v" id="vI">20</div></div>
-      <div class="row"><label>chunk delay (ms)</label><input type="range" id="delay" min="0" max="120" value="20" aria-label="Delay"><div class="v" id="vD">20</div></div>
+      <div class="row"><label for="chunks">chunks</label><input type="range" id="chunks" min="1" max="80" value="20"><div class="v" id="vC">20</div></div>
+      <div class="row"><label for="items">items / chunk</label><input type="range" id="items" min="1" max="60" value="20"><div class="v" id="vI">20</div></div>
+      <div class="row"><label for="delay">chunk delay (ms)</label><input type="range" id="delay" min="0" max="120" value="0"><div class="v" id="vD">0</div></div>
     </div>
     <div class="ctl-row">
       <button class="ctl-btn" id="run">Run all 4 strategies</button>
+      <p id="bench-status" role="status"></p>
     </div>
   </section>
 
@@ -77,15 +88,9 @@
 
   <section>
     <h2>code</h2>
-    <pre><code>// Streaming path — Chrome 151+
-const writable = container.streamAppendHTML();
-await fetch("/stream").then(r =&gt; r.body.pipeTo(writable));
-
-// Positional helper — clean replacement for insertAdjacentHTML
-container.appendHTML(chunk);
-
-// Old way — full string concat triggers re-parse each tick
-container.innerHTML += chunk;</code></pre>
+    <details class="show-code" data-code-label="the four strategies">
+      <summary>Show the code (live page source)</summary>
+    </details>
   </section>
 
   <section>
@@ -96,6 +101,14 @@ container.innerHTML += chunk;</code></pre>
       <li><a href="../positional-methods/">Positional Insertion Methods</a></li>
       <li><a href="../streaming-ai-content/">Streaming AI Content</a></li>
       <li><a href="../sanitizer-comparison/">Sanitizer Comparison</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>references</h2>
+    <ul>
+      <li><a href="https://chromestatus.com/feature/5054329641893888" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://github.com/WICG/declarative-partial-updates/blob/main/dynamic-markup-revamped-explainer.md" target="_blank" rel="noopener">Explainer: dynamic markup revamped (WICG)</a></li>
     </ul>
   </section>
 
@@ -118,77 +131,108 @@ container.innerHTML += chunk;</code></pre>
     return s;
   }
 
-  async function bench(label, run) {
-    // Fresh sandbox per run.
+  const ROUNDS = 5;
+  const sleep = (ms) => ms ? new Promise((r) => setTimeout(r, ms)) : undefined;
+
+  // --- demo ---
+  // Each strategy returns { write(chunk), close() }. Only those calls are timed.
+  const strategies = [
+    {
+      label: "innerHTML += chunk",
+      open: (el) => ({ write: (html) => { el.innerHTML += html; } }),
+    },
+    {
+      label: "insertAdjacentHTML('beforeend')",
+      open: (el) => ({ write: (html) => el.insertAdjacentHTML("beforeend", html) }),
+    },
+    {
+      label: "appendHTML(chunk)",
+      open: (el) => ({ write: (html) => el.appendHTML(html) }),
+    },
+    {
+      label: "streamAppendHTML()",
+      open: (el) => el.streamAppendHTML().getWriter(), // write() takes strings
+    },
+  ];
+  // --- /demo ---
+
+  async function once(strategy, chunkArr, delay) {
     const sandbox = document.createElement("div");
     sandbox.style.cssText = "position:absolute; left:-9999px; top:0; width:600px;";
-    document.body.appendChild(sandbox);
-    const t0 = performance.now();
+    document.body.append(sandbox);
     try {
-      await run(sandbox);
-    } catch (e) {
-      return { label, ms: NaN, err: e.message, sandbox };
+      const sink = strategy.open(sandbox);
+      let ms = 0;
+      for (const chunk of chunkArr) {
+        const t0 = performance.now();
+        await sink.write(chunk);
+        sandbox.offsetHeight; // force layout so every strategy pays for it here
+        ms += performance.now() - t0;
+        await sleep(delay);
+      }
+      const t1 = performance.now();
+      await sink.close?.();
+      sandbox.offsetHeight;
+      ms += performance.now() - t1;
+      return { ms, articles: sandbox.querySelectorAll("article").length };
+    } finally {
+      sandbox.remove();
     }
-    const ms = performance.now() - t0;
-    return { label, ms, sandbox };
   }
+
+  const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
   async function runAll() {
     const chunks = +$("#chunks").value, items = +$("#items").value, delay = +$("#delay").value;
-    const chunkArr = Array.from({length: chunks}, (_, i) => makeChunk(items, i));
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    $("#results").innerHTML = "";
-
-    const variants = [
-      { label: "innerHTML += chunk", run: async (el) => {
-        for (const c of chunkArr) { el.innerHTML += c; await sleep(delay); }
-      } },
-      { label: "insertAdjacentHTML('beforeend')", run: async (el) => {
-        for (const c of chunkArr) { el.insertAdjacentHTML("beforeend", c); await sleep(delay); }
-      } },
-      { label: "appendHTML(chunk)", run: async (el) => {
-        if (typeof el.appendHTML !== "function") { el.dataset.skip = "1"; throw new Error("appendHTML unavailable — using fallback insertAdjacentHTML"); }
-        for (const c of chunkArr) { el.appendHTML(c); await sleep(delay); }
-      } },
-      { label: "streamAppendHTML() (pipe)", run: async (el) => {
-        if (typeof el.streamAppendHTML !== "function") throw new Error("streamAppendHTML unavailable");
-        const writable = el.streamAppendHTML();
-        const writer = writable.getWriter();
-        for (const c of chunkArr) {
-          await writer.write(new TextEncoder().encode(c));
-          await sleep(delay);
+    const chunkArr = Array.from({ length: chunks }, (_, i) => makeChunk(items, i));
+    const expected = chunks * items;
+    const results = strategies.map(({ label }) => ({ label, times: [], error: "" }));
+    $("#run").disabled = true;
+    $("#results").replaceChildren();
+    try {
+      // Round 0 is a warm-up. Rotating the order spreads out GC and cache effects.
+      for (let round = 0; round <= ROUNDS; round++) {
+        $("#bench-status").textContent = round ? `Round ${round} of ${ROUNDS}…` : "Warming up…";
+        await new Promise((r) => setTimeout(r));
+        for (let k = 0; k < strategies.length; k++) {
+          const i = (k + round) % strategies.length;
+          if (results[i].error) continue;
+          try {
+            const { ms, articles } = await once(strategies[i], chunkArr, delay);
+            if (articles !== expected) throw new Error(`built ${articles} of ${expected} articles`);
+            if (round) results[i].times.push(ms);
+          } catch (error) {
+            results[i].error = error instanceof TypeError ? `not available: ${error.message}` : error.message;
+          }
         }
-        await writer.close();
-      } },
-    ];
-
-    const results = [];
-    for (const v of variants) {
-      const r = await bench(v.label, v.run);
-      results.push(r);
-      r.sandbox.remove();
+      }
+    } finally {
+      $("#run").disabled = false;
     }
 
-    // Render bars
-    const valid = results.filter(r => !isNaN(r.ms));
-    const fastest = valid.length ? Math.min(...valid.map(r => r.ms)) : 0;
-    const slowest = valid.length ? Math.max(...valid.map(r => r.ms)) : 1;
-    results.forEach(r => {
-      const ok = !isNaN(r.ms);
-      const pct = ok ? Math.max(5, r.ms / slowest * 100) : 5;
-      const winner = ok && r.ms === fastest ? "winner" : "";
-      const ms = ok ? r.ms.toFixed(0) + " ms" : "n/a";
-      const sub = r.err ? `<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent-rose);grid-column:2/4">${r.err}</div>` : "";
-      $("#results").insertAdjacentHTML("beforeend",
-        `<div class="bench-row ${winner}"><div class="label">${r.label}</div><div class="bar"><div class="fill" style="width:${pct}%"></div></div><div class="ms">${ms}</div>${sub}</div>`);
-    });
-
-    // Preview the streamed output (last 600 chars)
-    const lastSandbox = document.createElement("div");
-    lastSandbox.innerHTML = chunkArr[chunkArr.length-1];
-    $("#preview").innerHTML = `<strong>last chunk preview:</strong> ${lastSandbox.innerHTML.slice(0, 600)}`;
+    const valid = results.filter((r) => !r.error);
+    const medians = valid.map((r) => median(r.times));
+    const slowest = Math.max(...medians), fastest = Math.min(...medians);
+    for (const r of results) {
+      const ms = r.error ? NaN : median(r.times);
+      const row = document.createElement("div");
+      row.className = `bench-row${ms === fastest ? " winner" : ""}`;
+      row.innerHTML = '<div class="label"></div><div class="bar" aria-hidden="true"><div class="fill"></div></div><div class="ms"></div><div class="sub"></div>';
+      row.querySelector(".label").textContent = r.label;
+      row.querySelector(".fill").style.width = r.error ? "0" : `${Math.max(2, ms / slowest * 100)}%`;
+      row.querySelector(".ms").textContent = r.error ? "invalid" : `${ms.toFixed(1)} ms`;
+      row.querySelector(".sub").textContent = r.error ||
+        `range ${Math.min(...r.times).toFixed(1)} to ${Math.max(...r.times).toFixed(1)} ms, ${expected} articles built`;
+      $("#results").append(row);
+      if (!r.error || !r.error.startsWith("not available")) {
+        window.showcaseTelemetry?.assert("bench-output-correct", !r.error, { strategy: r.label, error: r.error });
+      }
+    }
+    $("#bench-status").textContent = `Done. Fastest median: ${valid[medians.indexOf(fastest)].label}, ${fastest.toFixed(1)} ms.`;
+    $("#preview").textContent = `Last chunk: ${chunkArr.at(-1).slice(0, 400)}`;
   }
   $("#run").addEventListener("click", runAll);
 </script>
+<script type="module" src="/public/show-code.js"></script>
 </body>
 </html>

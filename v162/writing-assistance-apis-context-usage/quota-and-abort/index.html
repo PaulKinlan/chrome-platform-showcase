@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Over the window, and cancelled — Writing Assistance APIs Context Usage — Chrome 162</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../wa.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v162/writing-assistance-apis-context-usage/">&larr; Writing Assistance APIs Context Usage</a></p>
+
+  <header class="lede-block">
+    <p class="eyebrow">v162 · built-in ai · track b · stress</p>
+    <h1>Over the window, and cancelled</h1>
+    <p class="lede">Two failure modes from the change's web platform tests. A <code>sharedContext</code> longer than the context window should make <code>create()</code> reject with <code>QuotaExceededError</code>, which reports how much was requested and how much was allowed. And <code>measureContextUsage()</code> takes an <code>AbortSignal</code>, so a measurement can be cancelled.</p>
+  </header>
+
+  <div class="flag-banner" id="support-banner" role="status" aria-live="polite">
+    <strong>Not in any Chrome build yet.</strong> When CL 9001175 lands: <code>chrome://flags/#writing-assistance-context-usage</code>, or <code>--enable-blink-features=AIWritingAssistanceContextUsage</code> (desktop only), plus the on-device model.
+    <span class="support-line" id="support-line">Probing this browser&hellip;</span>
+  </div>
+
+  <p class="experiment-question"><strong>Question:</strong> does an oversized <code>sharedContext</code> fail at <code>create()</code> with <code>QuotaExceededError</code> (requested &gt; quota), and does aborting <code>measureContextUsage()</code> reject with the abort reason?</p>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Live demo: push past the window</h2>
+    <div class="controls">
+      <label class="field" for="api">API
+        <select id="api" class="field-select"><option>Summarizer</option><option>Writer</option><option>Rewriter</option></select>
+      </label>
+      <button type="button" id="overflow">Create with sharedContext &gt; contextWindow</button>
+      <button type="button" id="abort" class="secondary">Abort a measureContextUsage() call</button>
+    </div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Both tests need the model on this device. Nothing runs until you press a button.</div>
+  </section>
+
+  <details class="show-code" data-code-label="quota and abort">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol>
+      <li>Overflow: the page creates one small session to learn <code>contextWindow</code> (or <code>inputQuota</code>), destroys it, then calls <code>create()</code> with a <code>sharedContext</code> made of that many repeated sentences. The WPT expects a rejection whose <code>requested</code> is larger than <code>quota</code>.</li>
+      <li>Abort: the page starts <code>measureContextUsage(text, { signal })</code> and calls <code>controller.abort(reason)</code> straight away. The promise should reject with that same <code>reason</code> object.</li>
+      <li>On a browser with only the old members, the abort test runs against <code>measureInputUsage()</code>, which also takes a signal, and says so.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p><strong>Not verified</strong> on 2026-12-19: no Chromium build has the change yet, and <code>availability()</code> is <code>"unavailable"</code> for every Writing Assistance API in the test container (Chrome for Testing 158 and 162, Chromium 162.0.8227.0). Expected behaviour is taken from <code>summarizer-context-usage.tentative.https.window.js</code> in CL 9001175.</p>
+    <ul>
+      <li><a href="../">Writing Assistance APIs Context Usage</a> &mdash; all concepts</li>
+      <li><a href="../overhead-budget/">Overhead budget meter</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../wa-probe.js"></script>
+<script>
+  const readout = document.getElementById("readout");
+  const apiName = () => document.getElementById("api").value;
+  const SENTENCE = "The quick brown fox jumps over the lazy dog. ";
+
+  async function smallSession(name) {
+    const r = await waContext.create(name, {});
+    if (!r.session) throw Object.assign(new Error(name + ".availability() is " + r.state + (r.needsDownload ? " (model not downloaded; see the start page)" : "")), { name: "Unavailable" });
+    return r.session;
+  }
+
+  // --- demo ---
+  async function overflow(name) {
+    const probe = await smallSession(name);
+    const windowSize = probe.contextWindow ?? probe.inputQuota;
+    probe.destroy();
+    // contextWindow is an unrestricted double: an unlimited window cannot be overflowed.
+    if (!Number.isFinite(windowSize)) return { windowSize, rejected: false, unlimited: true };
+    try {
+      const s = await self[name].create({ sharedContext: SENTENCE.repeat(windowSize) });
+      s.destroy();
+      return { windowSize, rejected: false };
+    } catch (e) {
+      return { windowSize, rejected: true, name: e.name, requested: e.requested, quota: e.quota };
+    }
+  }
+
+  async function abortMeasure(name) {
+    const s = await smallSession(name);
+    const method = "measureContextUsage" in s ? "measureContextUsage" : "measureInputUsage";
+    const controller = new AbortController();
+    const reason = new Error("cancelled by the page");
+    const pending = s[method]("Some text to measure.", { signal: controller.signal });
+    controller.abort(reason);
+    try { await pending; return { method, rejected: false }; }
+    catch (e) { return { method, rejected: true, sameReason: e === reason, name: e.name }; }
+    finally { s.destroy(); }
+  }
+  // --- /demo ---
+
+  document.getElementById("overflow").addEventListener("click", async () => {
+    readout.textContent = "Running…";
+    try {
+      const r = await overflow(apiName());
+      readout.textContent = "context window: " + r.windowSize + "\n" + (r.rejected
+        ? "create() rejected: " + r.name + (r.requested !== undefined ? " (requested " + r.requested + ", quota " + r.quota + ")" : "")
+        : "create() did NOT reject: the oversized sharedContext was accepted.");
+      window.showcaseTelemetry?.assert("quota-oversized-rejects", r.rejected && r.name === "QuotaExceededError", r);
+    } catch (e) {
+      readout.textContent = (e.name === "Unavailable" ? "" : "Error: " + e.name + ": ") + e.message;
+    }
+  });
+
+  document.getElementById("abort").addEventListener("click", async () => {
+    readout.textContent = "Running…";
+    try {
+      const r = await abortMeasure(apiName());
+      readout.textContent = "method: " + r.method + (r.method === "measureInputUsage" ? " (the new measureContextUsage is not on this session)" : "") + "\n" +
+        (r.rejected ? "rejected with " + (r.sameReason ? "the page's own abort reason" : r.name) : "resolved before the abort took effect");
+      window.showcaseTelemetry?.assert("quota-abort-rejects-with-reason", r.rejected && r.sameReason, r);
+    } catch (e) {
+      readout.textContent = (e.name === "Unavailable" ? "" : "Error: " + e.name + ": ") + e.message;
+    }
+  });
+</script>
+</body>
+</html>

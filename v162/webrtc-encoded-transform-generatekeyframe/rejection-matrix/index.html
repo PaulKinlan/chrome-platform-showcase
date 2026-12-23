@@ -70,7 +70,8 @@
 
   <section aria-labelledby="findings-heading">
     <h2 id="findings-heading">Findings</h2>
-    <p>Tested 2026-12-08 in headless Chrome for Testing 160.0.8195.7 and 161.0.8207.0 on Linux with <code>--enable-blink-features=RTCRtpScriptTransformerGenerateKeyFrame</code>, VP8 loopback. The receiver case gave <code>InvalidStateError: Transformer is not attached to a video RTCRtpSender.</code>, <code>"@@bad"</code> gave <code>TypeError: Invalid rid.</code>, <code>"nope"</code> gave <code>NotFoundError: No active video encoding matches the key frame request.</code>, the audio sender gave the same <code>InvalidStateError</code> as the receiver, two calls in one task both resolved on the same sender frame, and after <code>track.stop()</code> the call rejected with <code>NotFoundError</code>. 7 of 7 cases match the spec on both builds. Without the flag every case reports the method as missing. <strong>Surprise:</strong> the receiver's <code>sendKeyFrameRequest()</code> resolved and the sender did produce a key frame, but no <code>keyframerequest</code> event fired on the sender's transformer, although the transformer has an <code>onkeyframerequest</code> attribute. <code>KeyFrameRequestEvent</code> is not exposed in the worker either.</p>
+    <p>Tested 2026-12-08 in headless Chrome for Testing 160.0.8195.7 and 161.0.8207.0 on Linux with <code>--enable-blink-features=RTCRtpScriptTransformerGenerateKeyFrame</code>, VP8 loopback. The receiver case gave <code>InvalidStateError: Transformer is not attached to a video RTCRtpSender.</code>, <code>"@@bad"</code> gave <code>TypeError: Invalid rid.</code>, <code>"nope"</code> gave <code>NotFoundError: No active video encoding matches the key frame request.</code>, the audio sender gave the same <code>InvalidStateError</code> as the receiver, two calls in one task both resolved on the same sender frame, and after <code>track.stop()</code> the call rejected with <code>NotFoundError</code>. 7 of 7 cases match the spec on both builds. Without the flag every case reports the method as missing. <strong>Surprise:</strong> the receiver's <code>sendKeyFrameRequest()</code> resolved and the sender did produce a key frame, but no <code>keyframerequest</code> event fired on the sender's transformer. <code>KeyFrameRequestEvent</code> is not exposed in the worker either.</p>
+    <p><strong>Correction, 2026-12-21:</strong> an earlier version of this page said the transformer <em>has</em> an <code>onkeyframerequest</code> attribute. That came from a probe run after the worker had assigned <code>t.onkeyframerequest</code>, which only creates an ordinary property, so the check could never return false. The worker now probes <code>RTCRtpScriptTransformer.prototype</code>. Chromium does not implement the event at all: its <a href="https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/modules/peerconnection/rtc_rtp_script_transformer.idl" target="_blank" rel="noopener"><code>rtc_rtp_script_transformer.idl</code></a> on main (read 2026-12-21) declares <code>readable</code>, <code>generateKeyFrame()</code>, <code>sendKeyFrameRequest()</code>, <code>writable</code> and <code>options</code> only, does not inherit <code>EventTarget</code>, and carries <q>TODO(crbug.com/354881878): implement the rest of the spec</q>. So zero events is the expected result in Chrome today, not a timing problem.</p>
     <ul>
       <li><a href="../">WebRTC Encoded Transform: generateKeyFrame</a> &mdash; all concepts</li>
       <li><a href="../late-joiner-keys/">Rotate the key for a late joiner</a></li>
@@ -145,8 +146,14 @@
     call.worker.postMessage({ cmd: "skfr", label: "skfr" });
     const s = await ps;
     await new Promise((r) => setTimeout(r, 800));
-    row("receiver sendKeyFrameRequest()", "resolves; sender transformer gets keyframerequest", (s.ok ? "resolved" : s.error) + "; keyframerequest events on sender: " + events.length, null);
-    rows.push({ id: "skfr", ok: s.ok, events: events.length });
+    const pq = waitFor(call, "surface", "surface");
+    call.worker.postMessage({ cmd: "surface", label: "surface" });
+    const q = await pq;
+    const surfaceText = q.error ? q.error
+      : "onkeyframerequest on RTCRtpScriptTransformer.prototype: " + q.onkeyframerequestOnPrototype +
+        ", transformer is an EventTarget: " + q.transformerIsEventTarget + ", KeyFrameRequestEvent: " + (q.keyFrameRequestEvent ? "exposed" : "not exposed");
+    row("receiver sendKeyFrameRequest()", "resolves; sender transformer gets keyframerequest", (s.ok ? "resolved" : s.error) + "; keyframerequest events on sender: " + events.length + ". " + surfaceText, null);
+    rows.push({ id: "skfr", ok: s.ok, events: events.length, surface: q });
     // Ended track last: it ends the call's video.
     call.track.stop();
     await new Promise((r) => setTimeout(r, 300));
@@ -162,7 +169,7 @@
       ? matched + " of " + judged + " cases match the spec. keyframerequest events seen on the sender: " + events.length + "."
       : "generateKeyFrame is missing in this browser, so every case reports 'method missing'. Turn on the flag in the banner.";
     window.showcaseTelemetry?.assert("matrix-all-cases-answered", rows.length === CASES.length + 3, { matched, judged, events: events.length, supported: probe.generateKeyFrame });
-    lastRows = { rows, matched, judged, events: events.length, supported: probe.generateKeyFrame };
+    lastRows = { rows, matched, judged, events: events.length, supported: probe.generateKeyFrame, surface: q };
     return lastRows;
   }
 
@@ -181,6 +188,7 @@
     kfLab.renderChecks("checks-body", [
       { check: "rejection branches and coalescing match the spec", expected: lastRows.judged + " of " + lastRows.judged, measured: lastRows.matched + " of " + lastRows.judged, pass: lastRows.supported && lastRows.matched === lastRows.judged },
       { check: "sender transformer saw keyframerequest after sendKeyFrameRequest()", expected: "≥ 1 (spec)", measured: String(lastRows.events), pass: lastRows.events > 0 },
+      { check: "onkeyframerequest defined on RTCRtpScriptTransformer.prototype", expected: "true (spec)", measured: String(lastRows.surface?.onkeyframerequestOnPrototype), pass: lastRows.surface?.onkeyframerequestOnPrototype === true },
     ]);
   });
 </script>
