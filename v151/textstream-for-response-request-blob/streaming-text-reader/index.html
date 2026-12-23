@@ -7,10 +7,13 @@
   <link rel="stylesheet" href="/public/styles.css">
   <style>
     .stream-output { font-family: var(--font-mono); font-size: 0.85rem; background: var(--bg-stone); border: 2px solid var(--border-black); padding: var(--space-4); margin: var(--space-3) 0; min-height: 120px; white-space: pre-wrap; box-shadow: var(--thin-shadow); }
-    .btn { padding: var(--space-2) var(--space-4); border: 2px solid var(--border-black); background: var(--accent-blue); color: var(--bg-ivory); font-family: var(--font-sans); font-size: 0.85rem; cursor: pointer; margin: var(--space-2) 0; }
+    .btn { min-height: 44px; padding: var(--space-2) var(--space-4); border: 2px solid var(--border-black); background: var(--accent-blue); color: var(--bg-ivory); font-family: var(--font-sans); font-size: 0.85rem; cursor: pointer; margin: var(--space-2) 0; }
     .btn.alt { background: var(--bg-paper); color: var(--text-black); }
-    .chunk-log { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); margin: var(--space-2) 0; }
-    .timer { font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .chunk-log { max-height: 16rem; overflow: auto; padding-left: 4ch; overflow-wrap: anywhere; }
+    .chunk-log { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-charcoal); margin: var(--space-2) 0; }
+    .timer { display: block; font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted); }
   </style>
 </head>
 <body>
@@ -19,59 +22,129 @@
   <header class="lede-block">
     <p class="eyebrow">v151 · javascript · streams</p>
     <h1>Streaming Text Reader</h1>
-    <p class="lede">Create a Blob with a long text payload. Click "Stream with textStream()" to consume chunks as they arrive, or "Read all with .text()" for the one-shot comparison.</p>
+    <p class="lede">A <code>Response</code> wraps a byte stream that delivers 24 bytes every 40&nbsp;ms. "Stream with textStream()" decodes chunks as they arrive; "Read all with .text()" waits for the last byte. Stop cancels the reader mid-stream.</p>
   </header>
-  <button class="btn" id="stream-btn">Stream with textStream()</button>
-  <button class="btn alt" id="text-btn">Read all with .text()</button>
-  <span class="timer" id="timer"></span>
+  <div class="controls">
+    <button type="button" class="btn" id="stream-btn">Stream with textStream()</button>
+    <button type="button" class="btn alt" id="stop-btn" disabled>Stop</button>
+    <button type="button" class="btn alt" id="text-btn">Read all with .text()</button>
+  </div>
+  <output class="timer" id="timer" role="status" aria-live="polite"></output>
   <div class="stream-output" id="output">Output will appear here…</div>
-  <div class="chunk-log" id="chunk-log"></div>
+  <ol class="chunk-log" id="chunk-log" aria-label="Decoded chunks"></ol>
+
+  <details class="show-code" data-code-label="the slow source and the reader" data-code-target="#demo-js">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section>
+    <h2>How it works</h2>
+    <p>The source is a <code>ReadableStream</code> of UTF-8 bytes that enqueues 24 bytes per tick. Wrapping it in <code>new Response(stream)</code> gives a body that arrives over time, the way a slow network response does. <code>response.textStream()</code> returns a <code>ReadableStream</code> of strings, decoding as bytes arrive. The text contains "€" and "→", three-byte characters; with 24-byte slices some of them straddle a chunk boundary, and the decoder holds the partial bytes until the next chunk instead of emitting U+FFFD. Each row in the chunk log is one string the reader received.</p>
+    <p>An earlier version read a 2.8 KB <code>Blob</code>. Chrome 158 returned it as a single chunk, so nothing streamed.</p>
+  </section>
   <section><h2>references</h2><ul>
     <li><a href="https://chromestatus.com/feature/5146752165478400" target="_blank" rel="noopener">ChromeStatus entry</a></li>
     <li><a href="https://github.com/whatwg/fetch/pull/1862" target="_blank" rel="noopener">Fetch spec PR</a></li>
   </ul></section>
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
-<script>
+<script id="demo-js">
 (function () {
-  const lorem = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(50);
-  const blob = new Blob([lorem]);
   const output = document.getElementById("output");
   const chunkLog = document.getElementById("chunk-log");
   const timer = document.getElementById("timer");
+  const streamBtn = document.getElementById("stream-btn");
+  const stopBtn = document.getElementById("stop-btn");
+  const textBtn = document.getElementById("text-btn");
+  const text = "Prices: 12 € → 14 €. ".repeat(6) + "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(6);
+  const bytes = new TextEncoder().encode(text);
 
-  let hasTextStream = typeof blob.textStream === "function";
-  if (!hasTextStream) chunkLog.textContent = "⚠ textStream() not supported; falling back to body.pipeThrough(new TextDecoderStream()).";
+  // --- demo ---
+  function slowBody(sliceSize = 24, delayMs = 40) {
+    let offset = 0;
+    return new ReadableStream({
+      async pull(controller) {
+        await new Promise((r) => setTimeout(r, delayMs));
+        if (offset >= bytes.length) return controller.close();
+        controller.enqueue(bytes.slice(offset, offset + sliceSize));
+        offset += sliceSize;
+      },
+    });
+  }
 
-  document.getElementById("stream-btn").addEventListener("click", async function () {
+  let reader = null;
+  async function streamText() {
+    const response = new Response(slowBody());
+    const stream = typeof response.textStream === "function"
+      ? response.textStream()
+      : response.body.pipeThrough(new TextDecoderStream()); // labelled fallback
+    reader = stream.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      onChunk(value);
+    }
+  }
+  // --- /demo ---
+
+  const hasTextStream = typeof Response.prototype.textStream === "function";
+  window.showcaseTelemetry?.support("Response.prototype.textStream", hasTextStream ? "supported" : "unsupported");
+  if (!hasTextStream) {
+    timer.textContent = "Response.prototype.textStream is not available in this browser. Stream uses the fallback body.pipeThrough(new TextDecoderStream()), which decodes the same way.";
+  }
+
+  let count = 0, t0 = 0, replacement = 0;
+  function onChunk(value) {
+    count++;
+    if (value.includes("\uFFFD")) replacement++;
+    output.textContent += value;
+    const li = document.createElement("li");
+    li.textContent = (performance.now() - t0).toFixed(0) + " ms · " + value.length + " chars · " + JSON.stringify(value);
+    chunkLog.append(li);
+  }
+
+  function setRunning(running) {
+    streamBtn.disabled = running;
+    textBtn.disabled = running;
+    stopBtn.disabled = !running;
+  }
+
+  streamBtn.addEventListener("click", async function () {
     output.textContent = "";
-    chunkLog.textContent = "";
-    const t0 = performance.now();
-    let chunkCount = 0;
-
-    let stream;
-    if (hasTextStream) {
-      stream = blob.textStream();
-    } else {
-      stream = blob.stream().pipeThrough(new TextDecoderStream());
+    chunkLog.replaceChildren();
+    count = 0; replacement = 0; t0 = performance.now();
+    setRunning(true);
+    timer.textContent = "Streaming…";
+    let cancelled = false;
+    stopBtn.onclick = function () { cancelled = true; reader && reader.cancel("stopped by user"); };
+    try {
+      await streamText();
+      timer.textContent = (cancelled ? "Stopped after " : "Done in ") + (performance.now() - t0).toFixed(0) + " ms, " + count +
+        " chunks, " + replacement + " containing U+FFFD" + (hasTextStream ? "" : " (fallback decoder)");
+      if (!cancelled) {
+        window.showcaseTelemetry?.assert("textstream-incremental", count > 1 && replacement === 0 && output.textContent === text, {
+          chunks: count, replacement: replacement,
+        });
+      }
+    } catch (e) {
+      timer.textContent = "Stream failed: " + e.name + ": " + e.message;
+    } finally {
+      reader = null;
+      setRunning(false);
     }
-
-    for await (const chunk of stream) {
-      output.textContent += chunk;
-      chunkCount++;
-      chunkLog.textContent = "Chunk " + chunkCount + ": " + chunk.length + " chars  (" + (performance.now() - t0).toFixed(1) + "ms)";
-      await new Promise(function (r) { setTimeout(r, 30); }); // slow for visibility
-    }
-    timer.textContent = "Done in " + (performance.now() - t0).toFixed(1) + "ms, " + chunkCount + " chunks";
   });
 
-  document.getElementById("text-btn").addEventListener("click", async function () {
+  textBtn.addEventListener("click", async function () {
     output.textContent = "";
-    chunkLog.textContent = "";
-    const t0 = performance.now();
-    const text = await blob.text();
-    output.textContent = text;
-    timer.textContent = "Done in " + (performance.now() - t0).toFixed(1) + "ms (single read)";
+    chunkLog.replaceChildren();
+    t0 = performance.now();
+    setRunning(true);
+    stopBtn.disabled = true;
+    timer.textContent = "Waiting for the whole body…";
+    const all = await new Response(slowBody()).text();
+    output.textContent = all;
+    timer.textContent = "Done in " + (performance.now() - t0).toFixed(0) + " ms (single read, nothing shown until the last byte)";
+    setRunning(false);
   });
 })();
 </script>

@@ -103,6 +103,7 @@ test("the shipped reducer and the whole speech demo inventory stay in step", asy
     "v151/web-speech-api-unspoken-punctuation/punctuation-diff-viewer/index.html",
     "v151/web-speech-api-unspoken-punctuation/punctuation-transcription/index.html",
     "v151/web-speech-api-unspoken-punctuation/quality-control-panel/index.html",
+    "v160/updated-voice-search-ui-on-chrome-for-android-google-app-voice-plate/voice-search-box/index.html",
   ];
 
   for (const page of migratedPages) {
