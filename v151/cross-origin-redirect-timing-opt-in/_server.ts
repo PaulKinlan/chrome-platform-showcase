@@ -74,9 +74,10 @@ function originPair(req: Request): { a: string; b: string } | null {
 
 function renderPartner(req: Request): Response {
   const origin = new URL(req.url).origin;
-  return jsonResponse({ origin, partner: partnerOrigin(origin) }, {
-    headers: { "access-control-allow-origin": "*" },
-  });
+  return jsonResponse(
+    { origin, partner: partnerOrigin(origin) },
+    { headers: { "access-control-allow-origin": "*" } },
+  );
 }
 
 const HOP = /^[ab]:(none|star|dest|page|other)$/;
