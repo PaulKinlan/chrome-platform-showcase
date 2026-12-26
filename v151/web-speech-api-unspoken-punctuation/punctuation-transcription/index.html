@@ -39,41 +39,6 @@
     .record-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: var(--thin-shadow); }
     @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.7; } }
 
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      color: var(--text-charcoal);
-    }
-    .toggle-switch {
-      position: relative;
-      width: 44px;
-      height: 24px;
-      flex-shrink: 0;
-    }
-    .toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
-    .toggle-track {
-      position: absolute;
-      inset: 0;
-      background: var(--bg-stone);
-      border: 2px solid var(--border-black);
-      cursor: pointer;
-      transition: background 0.2s;
-    }
-    .toggle-switch input:checked + .toggle-track { background: var(--accent-emerald); border-color: var(--accent-emerald); }
-    .toggle-thumb {
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 16px;
-      height: 16px;
-      background: var(--text-charcoal);
-      transition: left 0.2s, background 0.2s;
-    }
-    .toggle-switch input:checked ~ .toggle-thumb { left: calc(100% - 18px); background: var(--bg-ivory); }
-
     .compare-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -203,7 +168,7 @@
   <header class="lede-block">
     <p class="eyebrow">concept · Web API · Speech</p>
     <h1>Punctuation Transcription</h1>
-    <p class="lede">Speak naturally and compare what the engine produces with and without <code>unspokenPunctuation</code>. The left panel runs a recognition session without auto-punctuation; the right panel runs a separate session with it enabled. Both listen simultaneously.</p>
+    <p class="lede">Speak naturally and compare what the engine produces with and without <code>unspokenPunctuation</code>. The left panel runs a recognition session without auto-punctuation; the right panel runs a separate session with it enabled. Both are started together on the same microphone.</p>
   </header>
 
   <div class="unsupported" id="unsupported-msg">
@@ -219,18 +184,9 @@
     <button class="record-btn" id="record-btn" onclick="toggleRecording()">
       <span id="btn-icon">▶</span> <span id="btn-label">Start listening</span>
     </button>
-
-    <div class="toggle-row">
-      <label class="toggle-switch">
-        <input type="checkbox" id="punct-toggle" checked>
-        <div class="toggle-track"></div>
-        <div class="toggle-thumb"></div>
-      </label>
-      <span>unspokenPunctuation</span>
-    </div>
   </div>
 
-  <div class="status-bar">
+  <div class="status-bar" role="status">
     <div class="status-dot" id="status-dot"></div>
     <span id="status-text">Click "Start listening" to begin</span>
   </div>
@@ -258,7 +214,7 @@
   </div>
 
   <div class="explainer">
-    Both panels listen to the same microphone input using two separate <code>SpeechRecognition</code> instances. The difference is a single property: <code>recognition.unspokenPunctuation</code>. On Chrome 151 with an on-device recognizer that supports auto-punctuation, you will see commas, periods, and question marks appear in the right panel without you having to say them.
+    Both panels listen to the same microphone input using two separate <code>SpeechRecognition</code> instances. The difference is a single property: <code>recognition.unspokenPunctuation</code>. Where the speech engine supports it, commas, periods and question marks appear in the right panel without you saying them. Two sessions at once have not been verified with a real microphone; if one panel stays empty, your device may allow only one.
   </div>
 
   <h2>the pattern</h2>
@@ -287,6 +243,7 @@ punct.onresult = e => {
     <ul>
       <li><a href="../dictation-demo/">Dictation Demo</a> — practical note-taking with unspokenPunctuation</li>
       <li><a href="https://chromestatus.com/feature/4785284026859520" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://github.com/WebAudio/web-speech-api/blob/main/explainers/unspoken-punctuation.md" target="_blank" rel="noopener">Unspoken punctuation explainer</a></li>
       <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition" target="_blank" rel="noopener">MDN — SpeechRecognition</a></li>
     </ul>
   </section>
@@ -302,6 +259,7 @@ if (!SpeechRecognition) {
   document.getElementById('record-btn').disabled = true;
 }
 
+const FATAL_ERRORS = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported']);
 let rawRecog   = null;
 let punctRecog = null;
 let isListening = false;
@@ -318,11 +276,12 @@ function buildRecognizer(usePunct) {
     r.unspokenPunctuation = usePunct;
   }
 
+  let earlier = ''; // final text from sessions that ended by themselves
   const targetId = usePunct ? 'punct-transcript' : 'raw-transcript';
 
   r.onresult = (e) => {
     const snapshot = snapshotSpeechRecognitionResults(e.results);
-    const final = snapshot.finalText;
+    const final = earlier + snapshot.finalText;
     const interim = snapshot.interimText;
     if (usePunct) punctFinal = final; else rawFinal = final;
     const el = document.getElementById(targetId);
@@ -344,13 +303,15 @@ function buildRecognizer(usePunct) {
   };
 
   r.onerror = (e) => {
-    if (e.error !== 'aborted') {
-      setStatus('Error: ' + e.error, false);
-    }
+    if (!isListening || e.error === 'aborted') return;
+    if (FATAL_ERRORS.has(e.error)) stopListening('Stopped: ' + e.error);
+    else setStatus('Still listening (' + e.error + ')', true);
   };
 
   r.onend = () => {
     if (isListening) {
+      earlier = usePunct ? punctFinal : rawFinal;
+      if (earlier && !/\s$/.test(earlier)) earlier += ' ';
       try { r.start(); } catch (_) {}
     }
   };
@@ -364,17 +325,21 @@ function setStatus(msg, recording) {
   dot.className = 'status-dot' + (recording ? ' recording' : recording === false ? '' : ' ready');
 }
 
+function stopListening(message) {
+  isListening = false;
+  rawRecog.stop();
+  punctRecog.stop();
+  document.getElementById('record-btn').classList.remove('recording');
+  document.getElementById('btn-icon').textContent = '▶';
+  document.getElementById('btn-label').textContent = 'Start listening';
+  setStatus(message, false);
+}
+
 function toggleRecording() {
   if (!SpeechRecognition) return;
 
   if (isListening) {
-    isListening = false;
-    rawRecog.stop();
-    punctRecog.stop();
-    document.getElementById('record-btn').classList.remove('recording');
-    document.getElementById('btn-icon').textContent = '▶';
-    document.getElementById('btn-label').textContent = 'Start listening';
-    setStatus('Stopped — click to listen again', false);
+    stopListening('Stopped — click to listen again');
   } else {
     rawFinal   = '';
     punctFinal = '';

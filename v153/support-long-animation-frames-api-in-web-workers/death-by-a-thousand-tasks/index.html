@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Many short tasks, one long wait — Long Animation Frames in workers — Chrome 153 — chrome platform showcase</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <style>
+    .flag-banner { background: var(--bg-stone); color: var(--text-black); border: 2px solid var(--border-black); border-left: 6px solid var(--accent-blue); padding: var(--space-3) var(--space-4); margin: var(--space-4) 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+    .support-line { display: block; margin-top: var(--space-2); font-family: var(--font-mono); font-size: 0.8rem; }
+    .stage { background: var(--bg-paper); color: var(--text-black); border: 2px solid var(--border-black); box-shadow: var(--thin-shadow); padding: var(--space-4); margin: var(--space-4) 0; min-width: 0; }
+    .controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; margin: var(--space-3) 0; }
+    .field { display: grid; gap: var(--space-1); font-size: 0.85rem; font-weight: 700; min-width: 0; }
+    .field input, .field select { min-height: 44px; font: inherit; max-inline-size: 100%; background: var(--bg-ivory); color: var(--text-black); border: 2px solid var(--border-black); padding: var(--space-2); }
+    .controls button { min-height: 44px; }
+    button:disabled { background: var(--bg-stone); color: var(--text-charcoal); border: 2px dashed var(--border-black); opacity: 1; }
+    .table-wrap { overflow-x: auto; min-width: 0; }
+    .table-wrap:focus-visible { outline: 3px solid var(--accent-blue); outline-offset: 2px; }
+    table { width: 100%; min-inline-size: 30rem; border-collapse: collapse; font-size: 0.85rem; }
+    caption { text-align: left; font-weight: 700; padding-bottom: var(--space-2); }
+    th, td { border: 1px solid var(--border-black); padding: var(--space-2); text-align: left; vertical-align: top; }
+    th { background: var(--bg-stone); color: var(--text-black); }
+    .readout { background: var(--bg-stone); color: var(--text-black); border: 2px solid var(--border-black); padding: var(--space-3); margin-top: var(--space-3); font-size: 0.9rem; min-height: 5.5rem; }
+    .experiment-tested, .experiment-about, .crumbs, nav.breadcrumbs li { overflow-wrap: anywhere; min-width: 0; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="../">&larr; Long Animation Frames in workers</a></p>
+  <header class="lede-block">
+    <p class="eyebrow">v153 · loaf in workers · stress</p>
+    <h1>Many short tasks, one long wait</h1>
+    <p class="lede">A worker can be unresponsive for 400ms without running a single long task: ten 40ms tasks in a queue will do it. This page queues them for real, then asks three monitors what they saw.</p>
+  </header>
+
+  <div class="flag-banner" role="note">
+    <strong>The browser's own entry needs a launch flag.</strong> Start Chrome with <code>--enable-blink-features=LongAnimationFrameWorker</code>. The two hand-written monitors work in any browser.
+    <span class="support-line" id="support-line">Asking the worker&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Queue the tasks</h2>
+    <div class="controls">
+      <label class="field" for="count">Number of tasks <input id="count" type="number" min="1" max="200" value="10" inputmode="numeric"></label>
+      <label class="field" for="each">Each one takes (ms) <input id="each" type="number" min="1" max="500" value="40" inputmode="numeric"></label>
+      <label class="field" for="pace">Send them
+        <select id="pace">
+          <option value="burst">all at once</option>
+          <option value="spaced">one at a time, with a 20ms rest</option>
+        </select>
+      </label>
+      <button type="button" id="run" disabled>Run</button>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="What each monitor recorded">
+      <table>
+        <caption id="caption">What each monitor recorded</caption>
+        <thead><tr><th scope="col">Monitor</th><th scope="col">Recorded</th><th scope="col">What that tells you</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">A message sent last</th><td id="r-wait">Not run yet</td><td id="m-wait">How long the page really waited.</td></tr>
+          <tr><th scope="row">Timer around each task (over 50ms)</th><td id="r-task">Not run yet</td><td id="m-task"></td></tr>
+          <tr><th scope="row">Repeating 16ms tick</th><td id="r-tick">Not run yet</td><td id="m-tick"></td></tr>
+          <tr><th scope="row"><code>long-animation-frame</code> entry</th><td id="r-loaf">Not run yet</td><td id="m-loaf"></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="readout" id="readout" role="status">Press Run. Then try 4 tasks of 40ms, 100 tasks of 4ms, or one task of 400ms.</div>
+  </section>
+
+  <details class="show-code" data-code-label="Queueing the tasks and reading the entry">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p>The page posts every task as its own message, followed by one more message that the worker answers. That last round trip is the wait a user would feel. The worker source is in <a href="./queue-worker.js">queue-worker.js</a>.</p>
+    <p>In a worker, Chromium does not report a slow <em>task</em>. It reports a congested moment: a stretch where work was already waiting and the worker never rested for more than 5ms. The moment must last at least 200ms, and <code>blockingDuration</code> counts only the part beyond those 200ms.</p>
+    <p><code>scriptCount</code> is a new field that counts every script run in the moment. <code>scripts</code> lists only those over 5ms, so a flood of tiny tasks gives a high count and an empty list.</p>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p>Tested 26 December 2026 on Linux headless, Chrome for Testing 162.0.8239.0 and 159.0.8154.112, with the flag on. Both versions agreed.</p>
+    <ul>
+      <li>Ten tasks of 40ms: the page waited 400ms. The per-task timer recorded nothing. The tick recorded one gap of about 406ms. The entry reported 400ms, <code>blockingDuration</code> 200ms and 9 scripts.</li>
+      <li><strong>The first task is missing from <code>scripts</code>.</strong> Its time is in <code>duration</code>, but Chromium starts collecting scripts with the second task, the first one that had to wait. With one 400ms task, the entry shows 400ms and names no script at all: the task to blame is the one left out.</li>
+      <li>One hundred tasks of 4ms: 400ms reported, <code>scriptCount</code> 102 to 103, <code>scripts</code> empty.</li>
+      <li>Four tasks of 40ms: no entry, because 160ms is under the 200ms limit. The tick still recorded the gap.</li>
+      <li>So keep the tick if you need to catch stalls between 50ms and 200ms, and mark your own long tasks with <code>performance.measure()</code> if you need to name a single slow one.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="see-heading">
+    <h2 id="see-heading">See also</h2>
+    <ul>
+      <li><a href="../hand-rolled-loaf/">The workaround, and what it cannot tell you</a></li>
+      <li><a href="../blocking-a-worker/">Blocking a worker on purpose</a></li>
+      <li><a href="https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/core/frame/animation_frame_timing_monitor.cc" target="_blank" rel="noopener">Chromium source: OnWorkerTaskCompleted()</a></li>
+      <li><a href="https://github.com/WICG/delayed-message-timing" target="_blank" rel="noopener">Explainer: congested moments</a></li>
+      <li><a href="https://chromestatus.com/feature/5387465121726464" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script>
+  // --- demo ---
+  const worker = new Worker("./queue-worker.js");
+
+  // Send one message and wait for the reply of a given type.
+  function ask(message, replyType) {
+    return new Promise((resolve) => {
+      const onMessage = ({ data }) => {
+        if (data.type !== replyType) return;
+        worker.removeEventListener("message", onMessage);
+        resolve(data);
+      };
+      worker.addEventListener("message", onMessage);
+      worker.postMessage(message);
+    });
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function runQueue(count, each, spaced) {
+    await ask({ type: "reset" }, "reset");
+    await sleep(100); // let the worker go idle first
+    let longestWait = 0;
+    for (let i = 0; i < count; i++) {
+      worker.postMessage({ type: "task", ms: each });
+      if (spaced || i === count - 1) {
+        const sent = performance.now();
+        await ask({ type: "ping" }, "pong");
+        longestWait = Math.max(longestWait, performance.now() - sent);
+        if (spaced) await sleep(20);
+      }
+    }
+    return { longestWait, ...(await ask({ type: "report" }, "report")) };
+  }
+  // --- /demo ---
+
+  const $ = (id) => document.getElementById(id);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const clampInput = (input) => {
+    const value = Math.min(Number(input.max), Math.max(Number(input.min), Math.round(Number(input.value)) || Number(input.min)));
+    input.value = value;
+    return value;
+  };
+
+  function show(result, count, each) {
+    const { longestWait, slowTasks, lateTicks, entries, hasLoAF } = result;
+    $("r-wait").textContent = `${longestWait.toFixed(0)}ms`;
+    $("r-task").textContent = slowTasks.length ? plural(slowTasks.length, "slow task") : "Nothing";
+    $("m-task").textContent = slowTasks.length ? "Each task was long enough to notice alone." : "No single task passed 50ms.";
+    $("r-tick").textContent = lateTicks.length ? lateTicks.map((t) => `${t.toFixed(0)}ms gap`).slice(0, 4).join(", ") : "Nothing";
+    $("m-tick").textContent = lateTicks.length ? "The total is visible, the cause is not." : "The tick kept running on time.";
+    const entry = entries.toSorted((a, b) => b.duration - a.duration)[0];
+    if (!hasLoAF) {
+      $("r-loaf").textContent = "Not available";
+      $("m-loaf").textContent = "This worker does not list the entry type. See the flag above.";
+    } else if (!entry) {
+      $("r-loaf").textContent = "No entry";
+      $("m-loaf").textContent = "No backlog lasted 200ms.";
+    } else {
+      $("r-loaf").textContent = `${entry.duration.toFixed(0)}ms, blocking ${entry.blockingDuration.toFixed(0)}ms`;
+      $("m-loaf").textContent = `scriptCount ${entry.scriptCount}, and ${plural(entry.scripts.length, "script")} listed for ${plural(count, "task")}.`;
+    }
+    $("readout").textContent = `${plural(count, "task")} of ${each}ms: the longest wait was ${longestWait.toFixed(0)}ms. ` +
+      `The per-task timer recorded ${slowTasks.length || "nothing"}, the tick ${lateTicks.length || "nothing"}` +
+      (hasLoAF ? `, and the browser ${plural(entries.length, "entry").replace("entrys", "entries")}.` : ". The browser's entry is not available here.");
+    return entry;
+  }
+
+  $("run").addEventListener("click", async () => {
+    const count = clampInput($("count"));
+    const each = clampInput($("each"));
+    const spaced = $("pace").value === "spaced";
+    // Keep one run short: the page stays usable, but the reader is waiting.
+    if (count * each > 5000) {
+      $("readout").textContent = `That is ${(count * each / 1000).toFixed(1)}s of work. Keep the total to 5s or less.`;
+      return;
+    }
+    $("run").disabled = true;
+    $("readout").textContent = "Running…";
+    const result = await runQueue(count, each, spaced);
+    const entry = show(result, count, each);
+    $("run").disabled = false;
+    window.showcaseTelemetry?.assert("backlog-measured", spaced || result.longestWait >= count * each * 0.9, {
+      count, each, spaced, wait: result.longestWait, entry: entry?.duration ?? null,
+    });
+  });
+
+  worker.addEventListener("error", (event) => {
+    $("support-line").textContent = "The worker did not start.";
+    $("readout").textContent = `The worker failed to load: ${event.message || "unknown error"}. Reload to try again.`;
+  });
+
+  ask({ type: "hello" }, "ready").then(({ hasLoAF }) => {
+    $("support-line").textContent = hasLoAF
+      ? "This worker supports long-animation-frame, so all three monitors run."
+      : "This worker does not list long-animation-frame, so only the two hand-written monitors run.";
+    window.showcaseTelemetry?.support("PerformanceLongAnimationFrameTiming in DedicatedWorker", hasLoAF ? "supported" : "flag", {});
+    $("run").disabled = false;
+  });
+</script>
+</body>
+</html>
