@@ -334,8 +334,18 @@ export const RULES = [
   // ---- Cloudflare Workers host ----------------------------------------
   {
     pattern: "worker/**",
-    steps: ["test-worker-platform", "check-routes"],
+    steps: ["test-worker-platform", "check-routes", "test-fabric"],
     note: "Cloudflare Worker entry + adapters",
+  },
+  {
+    pattern: "scripts/fabric-build.mjs",
+    steps: ["test-fabric", "test-worker-platform"],
+    note: "/_fabric source snapshot",
+  },
+  {
+    pattern: "scripts/fabric.test.mjs",
+    steps: ["test-fabric"],
+    note: "/_fabric protocol suite",
   },
   {
     pattern: "wrangler.jsonc",

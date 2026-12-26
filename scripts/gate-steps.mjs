@@ -178,6 +178,12 @@ export const GATE_STEPS = [
     what: "Cloudflare Worker host seams (no direct host APIs, KV adapter, asset staging)",
   },
   {
+    id: "test-fabric",
+    task: "test-fabric",
+    tier: "affected",
+    what: "/_fabric protocol, owner page and source snapshot",
+  },
+  {
     id: "audit-strict",
     task: "audit-strict",
     tier: "affected",

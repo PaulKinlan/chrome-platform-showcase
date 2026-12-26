@@ -57,6 +57,8 @@ export function renderSiteFooter(): string {
       <a href="/conformance/run-all/">Conformance</a>
       <a href="/llms.txt">llms.txt</a>
       <a href="https://github.com/PaulKinlan/chrome-platform-showcase" target="_blank" rel="noopener">GitHub &nearr;</a>
+      <a href="/_fabric">Suggest a change</a>
+      <a href="https://fabric.stevekrouse.com/protocol" target="_blank" rel="noopener">Fabric protocol &nearr;</a>
     </nav>
   </footer>`;
 }
