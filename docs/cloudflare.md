@@ -57,9 +57,11 @@ request ──> worker/index.ts ──> routes/dispatch.ts ──> routes/*.ts  
    empty, because wrangler's build hook stages the assets.
 3. **Secret** for the telemetry admin pages: `npx wrangler@4.167.0 secret put showcase_password`
    (same value as the old Deno Deploy secret).
-4. **Secret** for the Fabric owner page: `npx wrangler@4.167.0 secret put FABRIC_OWNER_TOKEN`, with
-   at least 20 characters. Then open `/_fabric/admin` and sign in with any user name and that secret
-   as the password. Without the secret that page does not exist.
+4. **Fabric owner page** at `/_fabric/admin`, and MCP tools for the owner's agents at
+   `/_fabric/admin/mcp`. Cloudflare Access signs both in: add a self-hosted application for the
+   site's hostname with the path `_fabric/admin`, then set the secrets `ACCESS_TEAM_DOMAIN` (such as
+   `example.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag). Without them
+   neither address exists.
 5. **Custom domain (optional).** The Worker answers on
    `chrome-platform-showcase.<subdomain>.workers.dev`. To use your own domain, add it under the
    Worker's Settings → Domains & Routes. Do this only when you are ready to switch traffic.
