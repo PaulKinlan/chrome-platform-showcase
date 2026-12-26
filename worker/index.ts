@@ -42,8 +42,9 @@ export interface Env {
   ASSETS: AssetsBinding;
   SHOWCASE_DB?: D1DatabaseLike & FabricDb;
   SHOWCASE_KV?: KVNamespaceLike;
-  /** Secret: the password for /_fabric/admin, which does not exist without it. */
-  FABRIC_OWNER_TOKEN?: string;
+  /** Secrets: the Cloudflare Access application on /_fabric/admin, which does not exist without them. */
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
   [name: string]: unknown;
 }
 
@@ -211,7 +212,7 @@ export default {
         db: env.SHOWCASE_DB,
         asset: (path) => env.ASSETS.fetch(assetRequest(`_worker/fabric/${path}`)),
         peer: remoteAddr,
-        ownerToken: env.FABRIC_OWNER_TOKEN,
+        access: env,
       });
     }
     const res = await dispatch(req, { remoteAddr });
