@@ -21,6 +21,8 @@ import { installPlatform, type MinimalKv, type Platform } from "../lib/platform.
 import { dispatch } from "../routes/dispatch.ts";
 import { cloudflareKv, type KVNamespaceLike } from "./kv.ts";
 import { type D1DatabaseLike, d1Kv } from "./d1.ts";
+import { FABRIC_LINK, type FabricDb, handleFabric, isFabricPath } from "./fabric.ts";
+import { SHOWCASE_FABRIC } from "./fabric-site.ts";
 import {
   assetRequest,
   buildIndex,
@@ -38,8 +40,10 @@ interface AssetsBinding {
 
 export interface Env {
   ASSETS: AssetsBinding;
-  SHOWCASE_DB?: D1DatabaseLike;
+  SHOWCASE_DB?: D1DatabaseLike & FabricDb;
   SHOWCASE_KV?: KVNamespaceLike;
+  /** Secret: the password for /_fabric/admin, which does not exist without it. */
+  FABRIC_OWNER_TOKEN?: string;
   [name: string]: unknown;
 }
 
@@ -189,7 +193,7 @@ function workersPlatform(env: Env): Platform {
 let installed = false;
 
 export default {
-  fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env): Promise<Response> {
     // Bindings are fixed for the life of an isolate, so install once; the
     // platform's manifest cache then survives across requests.
     if (!installed) {
@@ -201,6 +205,19 @@ export default {
     // of Deno's socket peer for lib/auth-throttle.ts. Absent (e.g. a request
     // from another Worker), it falls back to the shared "unknown" bucket.
     const remoteAddr = req.headers.get("cf-connecting-ip");
-    return dispatch(req, { remoteAddr });
+    // Answered here and not in the route table, because it needs the database itself.
+    if (env.SHOWCASE_DB && isFabricPath(new URL(req.url).pathname)) {
+      return handleFabric(req, SHOWCASE_FABRIC, {
+        db: env.SHOWCASE_DB,
+        asset: (path) => env.ASSETS.fetch(assetRequest(`_worker/fabric/${path}`)),
+        peer: remoteAddr,
+        ownerToken: env.FABRIC_OWNER_TOKEN,
+      });
+    }
+    const res = await dispatch(req, { remoteAddr });
+    if (!res.headers.get("content-type")?.startsWith("text/html")) return res;
+    const page = new Response(res.body, res);
+    page.headers.append("link", FABRIC_LINK);
+    return page;
   },
 };
