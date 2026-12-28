@@ -35,21 +35,22 @@ import { handleFeatureRequest as s29 } from "../v151/cross-origin-redirect-timin
 import { handleFeatureRequest as s30 } from "../v151/declarative-performance-observer/_server.ts";
 import { handleFeatureRequest as s31 } from "../v151/permission-policy-merger-direct-sockets-private-with-local-network-and-loopback-/_server.ts";
 import { handleFeatureRequest as s32 } from "../v151/permissions-policy-focus-without-user-activation/_server.ts";
-import { handleFeatureRequest as s33 } from "../v151/renewed-html-insertion-streaming-methods/_server.ts";
-import { handleFeatureRequest as s34 } from "../v151/resource-timing-add-spec-compliant-service-worker-router-timing-fields/_server.ts";
-import { handleFeatureRequest as s35 } from "../v152/cpu-performance-api/_server.ts";
-import { handleFeatureRequest as s36 } from "../v152/renewed-html-insertion-streaming-methods/_server.ts";
-import { handleFeatureRequest as s37 } from "../v152/responsively-sized-iframe/_server.ts";
-import { handleFeatureRequest as s38 } from "../v153/js-self-profiling-markers/_server.ts";
-import { handleFeatureRequest as s39 } from "../v156/compression-dictionary-transport-updates/_server.ts";
-import { handleFeatureRequest as s40 } from "../v157/connection-allowlists-embedded-enforcement/_server.ts";
-import { handleFeatureRequest as s41 } from "../v157/global-privacy-control-in-chrome/_server.ts";
-import { handleFeatureRequest as s42 } from "../v158/spec-compliant-xml-mime-type-detection/_server.ts";
-import { handleFeatureRequest as s43 } from "../v159/serviceworker-static-routing-distinct-typeerror-message-for-cancelled-race-netwo/_server.ts";
-import { handleFeatureRequest as s44 } from "../v162/performance-now-in-audioworkletglobalscope/_server.ts";
-import { handleFeatureRequest as s45 } from "../v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy/_server.ts";
-import { handleFeatureRequest as s46 } from "../v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices/_server.ts";
-import { handleFeatureRequest as s47 } from "../v162/trusted-types-support-in-csp-embedded-enforcement/_server.ts";
+import { handleFeatureRequest as s33 } from "../v151/prefetch-activation-beacon/_server.ts";
+import { handleFeatureRequest as s34 } from "../v151/renewed-html-insertion-streaming-methods/_server.ts";
+import { handleFeatureRequest as s35 } from "../v151/resource-timing-add-spec-compliant-service-worker-router-timing-fields/_server.ts";
+import { handleFeatureRequest as s36 } from "../v152/cpu-performance-api/_server.ts";
+import { handleFeatureRequest as s37 } from "../v152/renewed-html-insertion-streaming-methods/_server.ts";
+import { handleFeatureRequest as s38 } from "../v152/responsively-sized-iframe/_server.ts";
+import { handleFeatureRequest as s39 } from "../v153/js-self-profiling-markers/_server.ts";
+import { handleFeatureRequest as s40 } from "../v156/compression-dictionary-transport-updates/_server.ts";
+import { handleFeatureRequest as s41 } from "../v157/connection-allowlists-embedded-enforcement/_server.ts";
+import { handleFeatureRequest as s42 } from "../v157/global-privacy-control-in-chrome/_server.ts";
+import { handleFeatureRequest as s43 } from "../v158/spec-compliant-xml-mime-type-detection/_server.ts";
+import { handleFeatureRequest as s44 } from "../v159/serviceworker-static-routing-distinct-typeerror-message-for-cancelled-race-netwo/_server.ts";
+import { handleFeatureRequest as s45 } from "../v162/performance-now-in-audioworkletglobalscope/_server.ts";
+import { handleFeatureRequest as s46 } from "../v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy/_server.ts";
+import { handleFeatureRequest as s47 } from "../v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices/_server.ts";
+import { handleFeatureRequest as s48 } from "../v162/trusted-types-support-in-csp-embedded-enforcement/_server.ts";
 
 export const GENERATED_FEATURE_SERVERS: Record<string, FeatureServerHandler> = {
   "v130/compression-dictionary-transport-with-shared-brotli-and-shared-zstandard": s0,
@@ -85,19 +86,20 @@ export const GENERATED_FEATURE_SERVERS: Record<string, FeatureServerHandler> = {
   "v151/declarative-performance-observer": s30,
   "v151/permission-policy-merger-direct-sockets-private-with-local-network-and-loopback-": s31,
   "v151/permissions-policy-focus-without-user-activation": s32,
-  "v151/renewed-html-insertion-streaming-methods": s33,
-  "v151/resource-timing-add-spec-compliant-service-worker-router-timing-fields": s34,
-  "v152/cpu-performance-api": s35,
-  "v152/renewed-html-insertion-streaming-methods": s36,
-  "v152/responsively-sized-iframe": s37,
-  "v153/js-self-profiling-markers": s38,
-  "v156/compression-dictionary-transport-updates": s39,
-  "v157/connection-allowlists-embedded-enforcement": s40,
-  "v157/global-privacy-control-in-chrome": s41,
-  "v158/spec-compliant-xml-mime-type-detection": s42,
-  "v159/serviceworker-static-routing-distinct-typeerror-message-for-cancelled-race-netwo": s43,
-  "v162/performance-now-in-audioworkletglobalscope": s44,
-  "v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy": s45,
-  "v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices": s46,
-  "v162/trusted-types-support-in-csp-embedded-enforcement": s47,
+  "v151/prefetch-activation-beacon": s33,
+  "v151/renewed-html-insertion-streaming-methods": s34,
+  "v151/resource-timing-add-spec-compliant-service-worker-router-timing-fields": s35,
+  "v152/cpu-performance-api": s36,
+  "v152/renewed-html-insertion-streaming-methods": s37,
+  "v152/responsively-sized-iframe": s38,
+  "v153/js-self-profiling-markers": s39,
+  "v156/compression-dictionary-transport-updates": s40,
+  "v157/connection-allowlists-embedded-enforcement": s41,
+  "v157/global-privacy-control-in-chrome": s42,
+  "v158/spec-compliant-xml-mime-type-detection": s43,
+  "v159/serviceworker-static-routing-distinct-typeerror-message-for-cancelled-race-netwo": s44,
+  "v162/performance-now-in-audioworkletglobalscope": s45,
+  "v162/restrict-css-url-referrer-policy-modifier-by-the-base-referrer-policy": s46,
+  "v162/send-sec-ch-ua-model-client-hint-for-hybrid-desktop-mobile-devices": s47,
+  "v162/trusted-types-support-in-csp-embedded-enforcement": s48,
 };

@@ -26,6 +26,7 @@
 
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -36,6 +37,10 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDemoIndex } from "./build-demo-index.mjs";
+import { buildFabricSnapshot } from "./fabric-build.mjs";
+
+// The /_fabric source snapshot: a manifest, and files grouped by the first two hash digits.
+const FABRIC_FILES = 257;
 
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rootArg = process.argv.indexOf("--root");
@@ -112,7 +117,7 @@ for (const name of BUNDLED_NAMES) {
 const manifestJson = JSON.stringify({ generatedAt: new Date().toISOString(), files });
 const workerMetaCount = 1 + BUNDLED_NAMES.length;
 const individualCount = individualFiles.length + synthesizedFiles.size;
-const stagedCount = individualCount + workerMetaCount;
+const stagedCount = individualCount + workerMetaCount + FABRIC_FILES;
 
 const problems = [];
 if (stagedCount > MAX_FILES) {
@@ -162,6 +167,8 @@ for (const [bundlePath, json] of bundles) {
   writeFileSync(join(OUT, bundlePath), json);
 }
 writeFileSync(join(OUT, "_worker", "fs-manifest.json"), manifestJson);
+// A --root that is not a Git checkout (the tests' fixtures) has no source to publish.
+if (existsSync(join(ROOT, ".git"))) buildFabricSnapshot(ROOT, join(OUT, "_worker", "fabric"));
 
 console.log(
   `build-worker-assets: staged ${stagedCount} files (${individualCount} individual + ${workerMetaCount} _worker; ${bundledFiles.length} bundled, ${files.length} total in manifest) into ${
