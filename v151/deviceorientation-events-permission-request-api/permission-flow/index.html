@@ -6,12 +6,12 @@
   <title>Permission Flow — DeviceOrientation — Chrome 151 — chrome platform showcase</title>
   <link rel="stylesheet" href="/public/styles.css">
   <style>
-    .btn { padding: var(--space-2) var(--space-4); border: 2px solid var(--border-black); background: var(--accent-blue); color: var(--bg-ivory); font-size: 0.85rem; cursor: pointer; margin: var(--space-2) 0; display: block; }
+    .btn { padding: var(--space-2) var(--space-4); border: 2px solid var(--border-black); background: var(--accent-blue); color: var(--bg-ivory); font-size: 0.85rem; cursor: pointer; margin: var(--space-2) 0; display: block; min-block-size: 44px; }
     .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin: var(--space-4) 0; }
     .result-cell { border: 2px solid var(--border-black); box-shadow: var(--thin-shadow); padding: var(--space-3); background: var(--bg-paper); }
     .result-cell .label { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; }
     .result-cell .value { font-family: var(--font-mono); font-size: 0.9rem; margin-top: var(--space-1); }
-    .value.granted { color: var(--accent-emerald); } .value.denied { color: var(--accent-rose); }
+    .value.granted { color: var(--accent-emerald); } .value.denied { color: var(--accent-rose); } .value.prompt { color: var(--accent-blue); }
   </style>
 </head>
 <body>
@@ -20,15 +20,30 @@
   <header class="lede-block">
     <p class="eyebrow">v151 · sensors · permissions</p>
     <h1>Permission Flow</h1>
-    <p class="lede">Click each button to call <code>requestPermission()</code>. The returned state is displayed live.</p>
+    <p class="lede">Click each button to call <code>requestPermission()</code>. The answer is one of three states: <code>granted</code>, <code>denied</code> or <code>prompt</code>, which means nobody has decided yet.</p>
   </header>
   <button class="btn" id="orient-btn">Request DeviceOrientation permission</button>
+  <button class="btn" id="absolute-btn">Request absolute orientation (compass) permission</button>
   <button class="btn" id="motion-btn">Request DeviceMotion permission</button>
   <div class="result-grid">
-    <div class="result-cell"><div class="label">Orientation permission</div><div class="value" id="orient-result">not requested</div></div>
-    <div class="result-cell"><div class="label">Motion permission</div><div class="value" id="motion-result">not requested</div></div>
+    <div class="result-cell"><div class="label">Orientation permission</div><div class="value" id="orient-result" role="status">not requested</div></div>
+    <div class="result-cell"><div class="label">Absolute orientation permission</div><div class="value" id="absolute-result" role="status">not requested</div></div>
+    <div class="result-cell"><div class="label">Motion permission</div><div class="value" id="motion-result" role="status">not requested</div></div>
     <div class="result-cell"><div class="label">requestPermission exists?</div><div class="value" id="api-exists">—</div></div>
   </div>
+  <section><h2>Findings</h2>
+    <p>Tested 25 December 2026 in Chrome for Testing 162.0.8237.0 and 159.0.8154.112, Linux headless, with the permission set to each state in turn.</p>
+    <ul>
+      <li>The promise resolves with whichever state is set, including <code>"prompt"</code>. Code that treats everything except <code>"granted"</code> as a refusal tells the user they said no when they did not.</li>
+      <li>The spec's <code>requestPermission(true)</code> asks for the compass as well. Chrome's method takes no argument (<code>requestPermission.length</code> is 0) and asks one question for all motion sensors, so both buttons give the same answer.</li>
+      <li>The spec rejects with <code>NotAllowedError</code> when the state is "prompt" and there was no click or tap. Chrome did not reject: a call during page load resolved with <code>"prompt"</code>. Ask from a click anyway, because Safari insists on it.</li>
+      <li>Not verified: a real prompt on a phone.</li>
+    </ul>
+  </section>
+  <section><h2>see also</h2><ul>
+    <li><a href="../granted-in-a-frame/">Granted, but no data</a></li>
+    <li><a href="../live-sensor-data/">Live Sensor Data</a></li>
+  </ul></section>
   <section><h2>references</h2><ul>
     <li><a href="https://chromestatus.com/feature/5915984063889408" target="_blank" rel="noopener">ChromeStatus entry</a></li>
     <li><a href="https://w3c.github.io/deviceorientation/" target="_blank" rel="noopener">DeviceOrientation spec</a></li>
@@ -39,21 +54,32 @@
 (function () {
   var hasOrient = typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function";
   var hasMotion = typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function";
-  document.getElementById("api-exists").textContent = hasOrient ? "✓ yes" : "✗ no (desktop or unsupported)";
+  document.getElementById("api-exists").textContent = hasOrient ? "✓ yes" : "✗ no";
+  window.showcaseTelemetry?.support("DeviceOrientationEvent.requestPermission", hasOrient ? "supported" : "unsupported");
+  // "prompt" means the user has not decided: the prompt was dismissed or could not be shown.
+  var MEANING = {
+    granted: "granted: the page may read the sensors",
+    denied: "denied: the user or a setting said no",
+    prompt: "prompt: no decision yet. The question was dismissed or could not be shown, so you can ask again"
+  };
+  function ask(id, available, request) {
+    var el = document.getElementById(id);
+    if (!available) { el.textContent = "not available: this browser has no requestPermission()"; el.className = "value denied"; return; }
+    request().then(function (state) {
+      el.textContent = MEANING[state] || state;
+      el.className = "value " + state;
+      window.showcaseTelemetry?.assert("permission-state-known", state in MEANING, { state: state });
+    }).catch(function (e) { el.textContent = e.name + ": " + e.message; el.className = "value denied"; });
+  }
 
   document.getElementById("orient-btn").addEventListener("click", function () {
-    var el = document.getElementById("orient-result");
-    if (!hasOrient) { el.textContent = "not available on this device"; el.className = "value denied"; return; }
-    DeviceOrientationEvent.requestPermission().then(function (state) {
-      el.textContent = state; el.className = "value " + (state === "granted" ? "granted" : "denied");
-    }).catch(function (e) { el.textContent = "error: " + e.message; el.className = "value denied"; });
+    ask("orient-result", hasOrient, function () { return DeviceOrientationEvent.requestPermission(); });
+  });
+  document.getElementById("absolute-btn").addEventListener("click", function () {
+    ask("absolute-result", hasOrient, function () { return DeviceOrientationEvent.requestPermission(true); });
   });
   document.getElementById("motion-btn").addEventListener("click", function () {
-    var el = document.getElementById("motion-result");
-    if (!hasMotion) { el.textContent = "not available on this device"; el.className = "value denied"; return; }
-    DeviceMotionEvent.requestPermission().then(function (state) {
-      el.textContent = state; el.className = "value " + (state === "granted" ? "granted" : "denied");
-    }).catch(function (e) { el.textContent = "error: " + e.message; el.className = "value denied"; });
+    ask("motion-result", hasMotion, function () { return DeviceMotionEvent.requestPermission(); });
   });
 })();
 </script>

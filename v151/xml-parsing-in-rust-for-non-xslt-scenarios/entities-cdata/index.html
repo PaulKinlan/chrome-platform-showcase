@@ -8,7 +8,7 @@
   <style>
     textarea { font: inherit; font-family: var(--font-mono); font-size: 0.82rem; padding: var(--space-3); border: 2px solid var(--border-black); background: var(--bg-ivory); color: var(--text-black); width: 100%; box-sizing: border-box; min-height: 9em; resize: vertical; }
     .controls { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; margin: var(--space-4) 0; }
-    select { font: inherit; font-family: var(--font-mono); font-size: 0.85rem; padding: var(--space-2); border: 2px solid var(--border-black); background: var(--bg-ivory); color: var(--text-black); }
+    select { max-inline-size: 100%; min-block-size: 44px; font: inherit; font-family: var(--font-mono); font-size: 0.85rem; padding: var(--space-2); border: 2px solid var(--border-black); background: var(--bg-ivory); color: var(--text-black); }
     .status { font-family: var(--font-mono); font-size: 0.8rem; padding: var(--space-1) var(--space-3); border: 2px solid var(--border-black); display: inline-block; }
     .status.ok { background: var(--accent-emerald); color: var(--bg-ivory); }
     .status.bad { background: var(--accent-rose); color: var(--bg-ivory); }
@@ -42,6 +42,11 @@
       <option value="cdata">CDATA section</option>
       <option value="mixed">CDATA + entities together</option>
       <option value="dtd">custom DTD entity (observe behaviour)</option>
+      <option value="markup">custom entity containing an element</option>
+      <option value="external">external entity (SYSTEM file)</option>
+      <option value="nested">nested entities, 8 characters</option>
+      <option value="bomb">nested entities, 2 billion characters</option>
+      <option value="loop">two entities that refer to each other</option>
     </select>
     <button id="parse" type="button">Parse</button>
     <span id="status" class="status ok" role="status" aria-live="polite">ready</span>
@@ -69,7 +74,14 @@
 
   <section>
     <h2>what the parser resolves — and what it doesn't</h2>
-    <p>The five predefined entities and numeric references are expanded during parsing, so <code>textContent</code> gives you the decoded characters. A <code>CDATA</code> section becomes a distinct node (<code>nodeType === 4</code>) whose contents are taken verbatim — <code>&lt;</code> and <code>&amp;</code> inside it are literal, not markup. Custom entities declared in an internal DTD subset are a deliberate security boundary: browser <code>DOMParser</code> implementations do <em>not</em> expand externally-defined or general DTD entities, which is what stops "billion laughs" and XXE attacks. Use the last preset to observe exactly what your browser does with one.</p>
+    <p>The five predefined entities and numeric references are expanded during parsing, so <code>textContent</code> gives you the decoded characters. A <code>CDATA</code> section becomes a distinct node (<code>nodeType === 4</code>) whose contents are taken verbatim — <code>&lt;</code> and <code>&amp;</code> inside it are literal, not markup. </p>
+    <p>Chrome also expands custom entities, as long as they are declared inside the document itself. Three limits keep that safe:</p>
+    <ul>
+      <li><strong>External entities are never fetched.</strong> A <code>SYSTEM</code> reference to a real file on this site parses without error, adds nothing to the text, and makes no network request. That stops a document from pulling in other files.</li>
+      <li><strong>Expansion is capped.</strong> A few hundred bytes of nested entities that would grow to 2 billion characters (the "billion laughs" attack) fail with a parse error in milliseconds.</li>
+      <li><strong>Loops are refused.</strong> Two entities that refer to each other give a parse error.</li>
+    </ul>
+    <p class="note">Measured on 25 December 2026 in Chrome for Testing 162.0.8237.0 and 159.0.8154.112, Linux. The older parser, which both builds use by default, gave the same results in each. The Rust parser draws the expansion line in a different place: see <a href="../parser-differences/">Where the two parsers disagree</a>.</p>
     <pre class="code"><code>const doc = new DOMParser().parseFromString(xml, "application/xml");
 
 // Predefined + numeric refs are already decoded here
@@ -84,6 +96,7 @@ doc.documentElement.textContent;   // e.g. "Tom & Jerry © 2026"
     <ul>
       <li><a href="../xml-playground/">DOMParser Playground</a></li>
       <li><a href="../namespaces-explorer/">Namespaces Explorer</a></li>
+      <li><a href="../parser-differences/">Where the two parsers disagree</a></li>
     </ul>
   </section>
 
@@ -115,6 +128,11 @@ doc.documentElement.textContent;   // e.g. "Tom & Jerry © 2026"
     cdata: '<?xml version="1.0"?>\n<snippet><![CDATA[ if (a < b && c > d) { x = "<tag>"; } ]]></snippet>',
     mixed: '<?xml version="1.0"?>\n<doc>Entity: &amp;amp; renders as &amp;. Raw block: <![CDATA[a < b & c]]></doc>',
     dtd: '<?xml version="1.0"?>\n<!DOCTYPE greeting [\n  <!ENTITY who "world">\n]>\n<greeting>Hello, &who;!</greeting>',
+    markup: '<?xml version="1.0"?>\n<!DOCTYPE greeting [\n  <!ENTITY who "<b>world</b>">\n]>\n<greeting>Hello, &who;!</greeting>',
+    external: '<?xml version="1.0"?>\n<!DOCTYPE greeting [\n  <!ENTITY file SYSTEM "/public/styles.css">\n]>\n<greeting>Start &file; end</greeting>',
+    nested: '<?xml version="1.0"?>\n<!DOCTYPE laughs [\n  <!ENTITY a "ha">\n  <!ENTITY b "&a;&a;">\n  <!ENTITY c "&b;&b;">\n]>\n<laughs>&c;</laughs>',
+    bomb: '<?xml version="1.0"?>\n<!DOCTYPE laughs [\n  <!ENTITY e0 "ha">\n' + Array.from({ length: 9 }, (_, i) => '  <!ENTITY e' + (i + 1) + ' "' + ("&e" + i + ";").repeat(10) + '">\n').join("") + ']>\n<laughs>&e9;</laughs>',
+    loop: '<?xml version="1.0"?>\n<!DOCTYPE r [\n  <!ENTITY a "&b;">\n  <!ENTITY b "&a;">\n]>\n<r>&a;</r>',
   };
 
   const TYPE = { 1: "1 element", 3: "3 text", 4: "4 CDATA", 8: "8 comment" };
@@ -130,7 +148,8 @@ doc.documentElement.textContent;   // e.g. "Tom & Jerry © 2026"
       lenEl.textContent = "—";
       const tr = document.createElement("tr");
       const td = document.createElement("td"); td.colSpan = 3; td.className = "note";
-      td.textContent = "not well-formed: " + err.textContent.trim().split("\n")[0];
+      const detail = (err.querySelector("div") ?? err).textContent.trim().split("\n")[0];
+      td.textContent = "parse error: " + detail;
       tr.append(td); rows.append(tr);
       statusEl.textContent = "not well-formed (parsererror)";
       statusEl.className = "status bad";
@@ -145,7 +164,7 @@ doc.documentElement.textContent;   // e.g. "Tom & Jerry © 2026"
       const tr = document.createElement("tr");
       const t1 = document.createElement("td"); t1.textContent = TYPE[n.nodeType] || n.nodeType;
       const t2 = document.createElement("td"); t2.textContent = n.nodeName;
-      const t3 = document.createElement("td"); t3.textContent = JSON.stringify(n.nodeValue == null ? "" : n.nodeValue);
+      const t3 = document.createElement("td"); t3.textContent = JSON.stringify(n.nodeValue ?? n.textContent);
       tr.append(t1, t2, t3);
       rows.append(tr);
     });
@@ -156,7 +175,9 @@ doc.documentElement.textContent;   // e.g. "Tom & Jerry © 2026"
 
   presetSel.addEventListener("change", () => { inputEl.value = PRESETS[presetSel.value]; parse(); });
   parseBtn.addEventListener("click", parse);
-  inputEl.addEventListener("input", parse);
+  // Wait for a pause in typing, so the status is not announced on every key.
+  let typing = 0;
+  inputEl.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(parse, 400); });
 
   inputEl.value = PRESETS.predefined;
   parse();
