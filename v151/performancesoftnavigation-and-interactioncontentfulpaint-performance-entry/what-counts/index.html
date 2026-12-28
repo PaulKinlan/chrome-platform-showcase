@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What counts as a soft navigation? — Soft Nav — Chrome 151 — chrome platform showcase</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../soft-nav.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="../">&larr; Soft Navigation</a></p>
+  <header class="lede-block">
+    <p class="eyebrow">v151 · performance · observability</p>
+    <h1>What counts as a soft navigation?</h1>
+    <p class="lede">Eleven ways a script can change a page after a click. Only some of them become a <code>soft-navigation</code> entry, and the ones that do not will be missing from your route metrics.</p>
+  </header>
+  <p class="readout" id="support">Checking PerformanceObserver.supportedEntryTypes&hellip;</p>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Press each button yourself</h2>
+    <p>The click has to be yours. Each action gets 1.5 seconds for its entries to arrive, then the result appears below. Clicks during that time are ignored.</p>
+    <div class="route sticky" id="content"><h3>Content area</h3><p>Some buttons replace this text, some do not.</p></div>
+    <div class="controls" id="buttons"></div>
+    <p class="readout" id="status" role="status">Nothing pressed yet.</p>
+    <div class="table-wrap">
+      <table class="lab-table"><caption>What each click produced</caption>
+        <thead><tr><th scope="col">Action</th><th scope="col">soft-navigation</th><th scope="col">interaction-contentful-paint</th></tr></thead>
+        <tbody id="rows"><tr><th scope="row">Press a button above.</th></tr></tbody></table>
+    </div>
+  </section>
+  <div id="offscreen" class="offscreen"></div>
+
+  <details class="show-code" data-code-label="The actions being compared">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section>
+    <h2>How it works</h2>
+    <ul>
+      <li>No URL change, no soft navigation. Pushing the URL you are already on is not a change.</li>
+      <li>No new paint, no soft navigation. A router that only updates the address bar is not counted.</li>
+      <li>The order does not matter, and neither does a delay between the two.</li>
+      <li>A change of hash counts as a URL change. Opening an accordion that also sets <code>location.hash</code> is recorded as a route.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Findings</h2>
+    <p>Tested 2026-12-24 on Linux, headless, with Chrome for Testing 159.0.8154.112 and 162.0.8235.0, started without flags. Both have the two entry types on by default and gave the same results.</p>
+    <ul>
+      <li>Recorded: push then paint, replace then paint, hash then paint, URL now with paint 800 ms later, <code>navigation.navigate()</code> with <code>intercept()</code>, and a paint inside <code>document.startViewTransition()</code>.</li>
+      <li>Not recorded: URL only, paint only, pushing the same URL, a paint outside the viewport, and work handed to a timer that was already running. Paint only and same URL still gave an <code>interaction-contentful-paint</code> entry.</li>
+      <li>A paint of a single letter was enough. There is no minimum size. It does have to be visible: the same text written off screen gave no entry of either kind.</li>
+      <li>The first version of this page printed "waiting" on every click. That text was a paint, so even the URL-only button became a soft navigation. A spinner or a toast can do the same in your app.</li>
+      <li>On a 360 px screen <code>navigation.navigate()</code> first gave no entry at all. By default <code>intercept()</code> scrolls to the top, which moved the new content out of view before it was painted. With <code>scroll: "manual"</code> it is recorded.</li>
+      <li>A route change applied by a WebSocket handler or a polling loop leaves no entry. Record those yourself.</li>
+    </ul>
+  </section>
+
+  <section><h2>references</h2><ul>
+    <li><a href="../spa-navigation-tracker/">SPA Navigation Tracker</a></li>
+    <li><a href="../entry-inspector/">Entry Inspector</a></li>
+    <li><a href="https://chromestatus.com/feature/5144837209194496" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+    <li><a href="https://wicg.github.io/soft-navigations" target="_blank" rel="noopener">Soft Navigations spec</a></li>
+    <li><a href="https://developer.chrome.com/docs/web-platform/soft-navigations" target="_blank" rel="noopener">Chrome documentation on soft navigations</a></li>
+  </ul></section>
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script src="../soft-nav.js"></script>
+<script>
+  const { observe, rows, ms, path, wait, reportSupport } = window.softNav;
+  const $ = (id) => document.getElementById(id);
+  let n = 0;
+  const next = () => `?view=${++n}`;
+  function paint() {
+    const heading = document.createElement("h3");
+    heading.textContent = `Content ${n}`;
+    const text = document.createElement("p");
+    text.textContent = `This paragraph was written by click number ${n}. It is new content, so the browser has something to paint.`;
+    $("content").replaceChildren(heading, text);
+  }
+
+  // --- demo ---
+  // Started when the page loads, so nothing it runs is traced back to a click.
+  // A WebSocket handler or a polling loop that applies updates looks the same.
+  const queue = [];
+  setInterval(() => queue.splice(0).forEach((job) => job()), 200);
+
+  const ACTIONS = {
+    "Push a URL, paint": () => { history.pushState(null, "", next()); paint(); },
+    "Push a URL only": () => { history.pushState(null, "", next()); },
+    "Paint only": () => { n++; paint(); },
+    "Push the same URL, paint": () => { n++; history.pushState(null, "", location.href); paint(); },
+    "Replace the URL, paint": () => { history.replaceState(null, "", next()); paint(); },
+    "Set a hash, paint": () => { location.hash = `section-${++n}`; paint(); },
+    "Push now, paint in 800 ms": async () => { history.pushState(null, "", next()); await wait(800); paint(); },
+    "navigation.navigate()": () => {
+      navigation.addEventListener("navigate", (event) => event.intercept({ scroll: "manual", handler: async () => paint() }), { once: true });
+      navigation.navigate(next());
+    },
+    "Paint in a view transition": () => { history.pushState(null, "", next()); document.startViewTransition(paint); },
+    "Push a URL, paint off screen": () => {
+      history.pushState(null, "", next());
+      const text = document.createElement("p");
+      text.textContent = `Written off screen by click ${n}.`;
+      $("offscreen").replaceChildren(text);
+    },
+    "Hand over to a page timer": () => { queue.push(() => { history.pushState(null, "", next()); paint(); }); },
+  };
+  // --- /demo ---
+
+  const results = new Map();
+  let active;
+  function render() {
+    rows($("rows"), [...results].map(([name, r]) => [
+      name,
+      r.nav ? `yes, ${r.nav.navigationType}, ${ms(r.nav.duration)}, ${path(r.nav.name)}` : "no",
+      r.paint ? `yes, ${ms(r.paint.duration)}` : "no",
+    ]));
+  }
+
+  observe("soft-navigation", (nav) => { if (active) active.nav = nav; });
+  observe("interaction-contentful-paint", (entry) => { if (active) active.paint = entry; });
+
+  for (const [name, act] of Object.entries(ACTIONS)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "alt";
+    button.textContent = name;
+    button.addEventListener("click", async () => {
+      if (active) {
+        return;
+      }
+      active = {};
+      results.delete(name);
+      results.set(name, active);
+      act(); // nothing else may paint now, or it would count as the click's paint
+      await wait(1500);
+      const { nav } = active;
+      active.done = true;
+      queue.push(() => { // report from the page timer, so this paint is not counted
+        render();
+        $("status").textContent = `${name}: ${nav ? "a soft navigation" : "not a soft navigation"}.`;
+      });
+      if (window.softNav.has("soft-navigation") && (name === "Push a URL, paint" || name === "Paint only")) {
+        window.showcaseTelemetry?.assert("url-and-paint-both-needed", Boolean(active.nav) === (name !== "Paint only"), { action: name });
+      }
+      active = undefined;
+    });
+    $("buttons").append(button);
+  }
+  reportSupport("soft-navigation");
+</script>
+</body>
+</html>
