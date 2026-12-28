@@ -283,6 +283,13 @@ test(
         "_worker/fs-manifest.json",
         ...BUNDLED_NAMES.map((name) => `_worker/bundle-${name}`),
       ]);
+      // The /_fabric source snapshot (scripts/fabric-build.mjs): one manifest, and the source
+      // grouped by the first two hash digits. Which groups exist depends on the source, so accept
+      // those names only; scripts/fabric.test.mjs checks what is in them.
+      assert(staged.has("_worker/fabric/manifest.json"), "the /_fabric snapshot was not staged");
+      for (const f of staged) {
+        if (/^_worker\/fabric\/(manifest|src-[0-9a-f]{2})\.json$/.test(f)) expectedStaged.add(f);
+      }
       const bundledCounts = new Map(BUNDLED_NAMES.map((name) => [name, 0]));
       for (const f of files) {
         const bundle = bundleFor(f);

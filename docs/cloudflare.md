@@ -36,6 +36,11 @@ request ──> worker/index.ts ──> routes/dispatch.ts ──> routes/*.ts  
   `Reporting-Endpoints` / CSP report-only target set on every demo page), events, triage and admin
   run unchanged from `routes/demo-telemetry.ts`. Storage is D1 through a Deno KV-shaped adapter;
   schema in `migrations/`. Add new tables as `migrations/0002_*.sql`.
+- **Fabric.** `/_fabric` speaks the [Fabric protocol](https://fabric.stevekrouse.com/protocol) by
+  Steve Krouse, on the Worker only: anyone can read the deployed source, copy it, send a change or
+  ask a question without an account. `worker/fabric.ts` holds the protocol and
+  `worker/fabric-site.ts` what this site says in it. Nothing sent there runs. It keeps messages in
+  `SHOWCASE_DB`, in `fabric_*` tables it makes itself.
 - **Client address for auth throttling.** `lib/auth-throttle.ts` keys on the client address. On
   Workers that is `CF-Connecting-IP`, which Cloudflare's edge sets and overwrites, so a client
   cannot forge it the way it could an ordinary header.
@@ -52,7 +57,12 @@ request ──> worker/index.ts ──> routes/dispatch.ts ──> routes/*.ts  
    empty, because wrangler's build hook stages the assets.
 3. **Secret** for the telemetry admin pages: `npx wrangler@4.167.0 secret put showcase_password`
    (same value as the old Deno Deploy secret).
-4. **Custom domain (optional).** The Worker answers on
+4. **Fabric owner page** at `/_fabric/admin`, and MCP tools for the owner's agents at
+   `/_fabric/admin/mcp`. Cloudflare Access signs both in: add a self-hosted application for the
+   site's hostname with the path `_fabric/admin`, then set the secrets `ACCESS_TEAM_DOMAIN` (such as
+   `example.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag). Without them
+   neither address exists.
+5. **Custom domain (optional).** The Worker answers on
    `chrome-platform-showcase.<subdomain>.workers.dev`. To use your own domain, add it under the
    Worker's Settings → Domains & Routes. Do this only when you are ready to switch traffic.
 
