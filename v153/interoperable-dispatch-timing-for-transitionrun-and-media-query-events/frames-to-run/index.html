@@ -15,6 +15,7 @@
     input { border: 2px solid var(--border-black); background: var(--bg-ivory); color: var(--text-black); padding: var(--space-2); font: inherit; min-height: 44px; }
     iframe { width: 100%; height: 130px; border: 2px solid var(--border-black); background: var(--bg-ivory); }
     .scroller { overflow-x: auto; }
+    .scroller table { min-inline-size: 44rem; }
     table { width: 100%; border-collapse: collapse; background: var(--bg-paper); }
     caption { text-align: left; font-weight: 700; margin-bottom: var(--space-2); }
     th, td { border: 1px solid var(--border-black); padding: var(--space-2); text-align: left; font-size: 0.8rem; }
@@ -24,6 +25,8 @@
     td.late { color: var(--accent-rose); font-weight: 700; }
     td.wide { white-space: normal; }
     output { display: block; border: 2px solid var(--border-black); background: var(--bg-stone); color: var(--text-charcoal); padding: var(--space-3); font-size: 0.9rem; }
+    .check { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+    .check input { inline-size: 1.25rem; block-size: 1.25rem; min-height: 0; margin: 0; flex: none; }
   </style>
 </head>
 <body>
@@ -40,6 +43,7 @@
     <label for="reps">Repetitions per trigger (medians are reported)
       <input type="number" id="reps" value="5" min="1" max="15" step="1">
     </label>
+    <label class="check"><input type="checkbox" id="flush" checked> <span>Read a computed style straight after the change</span></label>
     <div class="buttons">
       <button type="button" id="run">Measure</button>
       <button type="button" id="clear">Clear</button>
@@ -59,13 +63,24 @@
       </table>
     </div>
     <output id="detail" aria-live="polite">Press the button.</output>
-    <p class="note">"Frames" counts <code>requestAnimationFrame</code> callbacks between the style change and the event, with the counter installed at the moment of the change. Animation frame callbacks run <em>after</em> the animation events step, so a transitionrun dispatched at the first opportunity is always seen at zero — for every trigger, including one started inside an animation frame callback. A count of one means the dispatch was deferred by a whole rendering iteration.</p>
+    <p class="note">"Frames" counts <code>requestAnimationFrame</code> callbacks between the style change and the event, with the counter installed at the moment of the change. Animation frame callbacks run <em>after</em> the animation events step, so a transitionrun dispatched at the first opportunity is always seen at zero — for every trigger, including one started inside an animation frame callback. A count of one means it waited for the next iteration.</p>
   </section>
 
   <section class="stage" aria-labelledby="reading-title">
     <h2 id="reading-title">Reading the result</h2>
-    <p>Zero is the expected answer everywhere, and it takes a moment to see why. The counter starts when the transition is created. Whichever iteration ends up dispatching the event, that iteration updates animations <em>before</em> it runs animation frame callbacks — so the event always arrives before the counter's next tick, provided nothing defers it.</p>
-    <p>That makes one frame a meaningful reading rather than a rounding error: it means the dispatch skipped an iteration it could have used. The triggers where that happens are the ones that run inside the rendering steps — a media query <code>change</code> listener, a scroll handler — which is precisely the case this change corrects.</p>
+    <p>Changing a class does not create a transition. The browser creates it the next time it updates styles. In a rendering iteration that normally happens after the animation events step, so <code>transitionrun</code> has to wait for the next iteration. That is one frame, and it is what the specification asks for.</p>
+    <p>Reading a computed style straight after the change makes the browser update styles there and then. The transition now exists before the animation events step, and <code>transitionrun</code> should arrive in the same iteration. Older versions of Chrome still made it wait. Chrome 153 fixed that.</p>
+  </section>
+
+  <section class="stage" aria-labelledby="findings-title">
+    <h2 id="findings-title">Findings</h2>
+    <p>Measured 29 December 2026 on Chrome for Testing 162.0.8245.0 and 159.0.8154.112, Linux headless, five runs for each trigger. Both gave the same numbers.</p>
+    <ul>
+      <li>With the computed style read, all five triggers arrived at zero frames.</li>
+      <li>With <code>--disable-blink-features=EventTimingMatchingHTML</code>, which turns the change off, the task, the scroll handler and the media query listener went back to one frame.</li>
+      <li>Without the computed style read, those three took one frame whether the change was on or off.</li>
+      <li>This page used to skip the computed style read, so it reported Chrome as late after the fix had shipped.</li>
+    </ul>
   </section>
 
   <section><h2>see also</h2><ul>
@@ -151,6 +166,9 @@
         // transition that ran before it was created.
         panel.addEventListener('transitionrun', onRun, { once: true });
         panel.classList.add('lit');
+        // The class change alone creates nothing. The transition is created when
+        // the browser next updates styles, and reading a computed style forces that.
+        if (document.getElementById('flush').checked) void view.getComputedStyle(panel).opacity;
         // Install the frame counter immediately after the style change so the
         // first callback it sees belongs to the next iteration.
         view.requestAnimationFrame(tick);
@@ -170,15 +188,21 @@
             scroller.addEventListener('scroll', start, { once: true });
             scroller.scrollTop = scroller.scrollTop === 0 ? 40 : 0;
           } else {
-            const query = view.matchMedia('(min-width: 420px)');
+            const query = view.matchMedia('(min-width: 240px)');
             const onChange = () => {
               query.removeEventListener('change', onChange);
               start();
             };
             query.addEventListener('change', onChange);
+            // Never wait for ever if the frame could not cross the breakpoint.
+            setTimeout(() => {
+              if (started) return;
+              query.removeEventListener('change', onChange);
+              finish({ frames: 0, ms: 0, ok: false });
+            }, 2000);
             // Flip the frame across the breakpoint. The change is reported in
             // a rendering iteration, which is the point of this trigger.
-            frame.style.maxWidth = query.matches ? '360px' : '';
+            frame.style.maxWidth = query.matches ? '200px' : '';
           }
         });
       });
@@ -247,15 +271,15 @@
     document.getElementById('detail').textContent =
       `Median of ${reps} run${reps === 1 ? '' : 's'} per trigger. ` +
       (mq && !mq.timedOut
-        ? `The media query listener — the case this change is about — saw transitionrun ${mq.frames} frame${mq.frames === 1 ? '' : 's'} later (${mq.ms.toFixed(1)} ms), which is ${mq.frames === 0 ? 'the first opportunity the specification allows' : 'one rendering iteration later than the specification allows'}. `
+        ? `The media query listener — the case this change is about — saw transitionrun ${mq.frames} frame${mq.frames === 1 ? '' : 's'} later (${mq.ms.toFixed(1)} ms), ${mq.frames === 0 ? 'which is the first opportunity' : 'so it waited for the next iteration'}. `
         : 'The media query trigger produced no transition, which usually means the frame did not actually cross the breakpoint. ') +
       (late.length === 0
         ? 'Every trigger was served at its first opportunity, which is what the aligned timing looks like.'
-        : `${late.length} of ${results.length} triggers were served a whole iteration late: ${late.map((result) => result.name).join(', ')}. That is the deferral this change removes — and note which ones they are, because a trigger that runs inside the rendering steps is exactly the case that was affected.`) +
+        : `${late.length} of ${results.length} triggers waited for the next iteration: ${late.map((result) => result.name).join(', ')}. ` + (document.getElementById('flush').checked ? 'The computed style was read, so this browser does not have the Chrome 153 change.' : 'The computed style was not read, so this is expected in every browser that follows the specification.')) +
       ' Frame counts on a busy machine are noisy at the margins; raise the repetitions if two runs disagree.';
 
     console.log(`${LOG} ${results.map((r) => `${r.id}=${r.timedOut ? 'none' : r.frames}`).join(' ')}`);
-    globalThis.showcaseTelemetry?.assert('triggers-measured', true, {
+    globalThis.showcaseTelemetry?.assert('triggers-measured', results.every((r) => !r.timedOut), {
       results: results.map((r) => ({ id: r.id, frames: r.frames, timedOut: r.timedOut })),
     });
     button.disabled = false;
