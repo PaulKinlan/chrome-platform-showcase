@@ -8,6 +8,8 @@
   <style>
     .controls { display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: end; margin: var(--space-4) 0; }
     .controls label { display: flex; flex-direction: column; gap: var(--space-1); font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted); }
+    .controls .check .row { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; color: var(--text-charcoal); }
+    .controls .check input { inline-size: 1.25rem; block-size: 1.25rem; min-height: 0; flex: none; }
     .stat-row { display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-4) 0; }
     .stat { border: 2px solid var(--border-black); background: var(--bg-paper); padding: var(--space-3) var(--space-4); min-width: 130px; box-shadow: var(--thin-shadow); }
     .stat .k { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -36,12 +38,13 @@
     <p class="lede">Open a real data channel over a same-page <code>RTCPeerConnection</code> loopback and time <code>createDataChannel</code> &rarr; the channel's <code>open</code> event. That end-to-end interval includes signalling, ICE, DTLS, SCTP, and DCEP work; the SNAP proposal targets only the SCTP handshake portion.</p>
   </header>
 
-  <p class="note">Both peers live in this one page, so ICE resolves over host candidates with near-zero network delay. The absolute numbers are a local floor, not real-world latency. The timer is genuine but does not isolate SNAP or record whether each offer contains <code>a=sctp-init</code>; use it to inspect loopback variability, not to claim a SNAP speedup.</p>
+  <p class="note">Both peers live in this one page, so ICE resolves over host candidates with near-zero network delay. The absolute numbers are a local floor, not real-world latency. Each run records whether both sides sent <code>a=sctp-init</code>. To turn SNAP on, start Chrome with <code>--enable-blink-features=WebRtcSctpSnap</code>.</p>
 
   <div class="controls">
     <label>Runs
       <input type="number" id="runs" min="1" max="25" value="8">
     </label>
+    <label class="check"><span class="row"><input type="checkbox" id="compare"> <span>Compare: remove <code>a=sctp-init</code> on every other run</span></span></label>
     <button id="run" type="button">Run latency test</button>
     <button id="reset" type="button">Reset</button>
   </div>
@@ -51,13 +54,15 @@
   <div class="stat-row" aria-live="polite">
     <div class="stat"><div class="k">last open</div><div class="v" id="s-last">—</div></div>
     <div class="stat"><div class="k">median</div><div class="v" id="s-median">—</div></div>
+    <div class="stat"><div class="k">median, SNAP</div><div class="v" id="s-snap">—</div></div>
+    <div class="stat"><div class="k">median, no SNAP</div><div class="v" id="s-plain">—</div></div>
     <div class="stat"><div class="k">min</div><div class="v" id="s-min">—</div></div>
     <div class="stat"><div class="k">max</div><div class="v" id="s-max">—</div></div>
   </div>
 
   <table id="results" hidden>
     <caption class="note" style="text-align:left;caption-side:top;margin-bottom:var(--space-2)">per-run data-channel open time (ms)</caption>
-    <thead><tr><th scope="col">run</th><th scope="col">createDataChannel → open (ms)</th></tr></thead>
+    <thead><tr><th scope="col">run</th><th scope="col">SNAP used</th><th scope="col">createDataChannel → open (ms)</th></tr></thead>
     <tbody id="results-body"></tbody>
   </table>
 
@@ -81,7 +86,9 @@ await b.setRemoteDescription(offer);
 const answer = await b.createAnswer();
 await b.setLocalDescription(answer);
 await a.setRemoteDescription(answer);</code></pre>
-    <p>The -00 draft&rsquo;s classic-flow diagram places the four-message SCTP handshake after DTLS and reports up to two additional round trips. Its SNAP flow exchanges serialized INIT chunks through SDP and says the association should be considered established once DTLS finishes. This lab&rsquo;s timer also contains signalling, ICE, DTLS, and DCEP costs, so comparing runs in one unflagged build cannot measure that proposed saving. A controlled enabled-versus-disabled network test would be required.</p>
+    <p>The draft&rsquo;s classic-flow diagram places the four-message SCTP handshake after DTLS and reports up to two additional round trips. Its SNAP flow exchanges serialized INIT chunks through SDP and says the association should be considered established once DTLS finishes. This lab&rsquo;s timer also contains signalling, ICE, DTLS, and DCEP costs, so only a small part of it can change. With the flag on, tick the comparison box: every other run then removes <code>a=sctp-init</code> from the offer, and the medians are kept apart.</p>
+    <h3>What to expect</h3>
+    <p>Tested 26 December 2026 on Chrome for Testing 162.0.8239.0 with <code>--enable-blink-features=WebRtcSctpSnap</code>. On one device the difference is about a millisecond, less than the run-to-run variation. Over a relay with a 100ms round trip, SNAP saved 102ms: one round trip. See <a href="../sctp-init-offer-answer-negotiation/">Both sides have to say it</a>.</p>
   </section>
 
   <section>
@@ -103,6 +110,7 @@ await a.setRemoteDescription(answer);</code></pre>
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
 
+<script src="../snap.js"></script>
 <script>
 (function () {
   const runBtn = document.getElementById("run");
@@ -115,6 +123,8 @@ await a.setRemoteDescription(answer);</code></pre>
   const sMax = document.getElementById("s-max");
   const table = document.getElementById("results");
   const tbody = document.getElementById("results-body");
+  const compare = document.getElementById("compare");
+  const { read, strip } = snapSdp;
 
   const hasRTC = typeof RTCPeerConnection === "function";
   if (!hasRTC) {
@@ -142,22 +152,28 @@ await a.setRemoteDescription(answer);</code></pre>
 
   function render() {
     if (!samples.length) {
+      document.getElementById("s-snap").textContent = document.getElementById("s-plain").textContent = "—";
       sLast.textContent = sMedian.textContent = sMin.textContent = sMax.textContent = "—";
       table.hidden = true;
       tbody.replaceChildren();
       return;
     }
-    sLast.textContent = fmt(samples[samples.length - 1]);
-    sMedian.textContent = fmt(median(samples));
-    sMin.textContent = fmt(Math.min(...samples));
-    sMax.textContent = fmt(Math.max(...samples));
-    const max = Math.max(...samples, 0.0001);
+    const times = samples.map((s) => s.ms);
+    sLast.textContent = fmt(times[times.length - 1]);
+    sMedian.textContent = fmt(median(times));
+    document.getElementById("s-snap").textContent = fmt(median(samples.filter((s) => s.snap).map((s) => s.ms)));
+    document.getElementById("s-plain").textContent = fmt(median(samples.filter((s) => !s.snap).map((s) => s.ms)));
+    sMin.textContent = fmt(Math.min(...times));
+    sMax.textContent = fmt(Math.max(...times));
+    const max = Math.max(...times, 0.0001);
     table.hidden = false;
     tbody.replaceChildren();
-    samples.forEach((ms, i) => {
+    samples.forEach(({ ms, snap }, i) => {
       const tr = document.createElement("tr");
       const idx = document.createElement("td");
       idx.textContent = String(i + 1);
+      const used = document.createElement("td");
+      used.textContent = snap ? "yes" : "no";
       const val = document.createElement("td");
       val.className = "bar-cell";
       const bar = document.createElement("span");
@@ -167,14 +183,14 @@ await a.setRemoteDescription(answer);</code></pre>
       num.className = "bar-val";
       num.textContent = ms.toFixed(1);
       val.append(bar, num);
-      tr.append(idx, val);
+      tr.append(idx, used, val);
       tbody.append(tr);
     });
   }
 
-  function openOnce() {
+  function openOnce(removeSnap) {
     return new Promise((resolve, reject) => {
-      let a, b, settled = false;
+      let a, b, settled = false, snap = false;
       const cleanup = () => { try { a && a.close(); } catch (_) {} try { b && b.close(); } catch (_) {} };
       const fail = (err) => { if (settled) return; settled = true; cleanup(); reject(err); };
       const timer = setTimeout(() => fail(new Error("timeout opening data channel")), 8000);
@@ -192,14 +208,16 @@ await a.setRemoteDescription(answer);</code></pre>
           clearTimeout(timer);
           const openMs = performance.now() - t0;
           cleanup();
-          resolve(openMs);
+          resolve({ ms: openMs, snap });
         });
         dc.addEventListener("error", (ev) => fail(ev.error || new Error("data channel error")));
         (async () => {
           const offer = await a.createOffer();
           await a.setLocalDescription(offer);
-          await b.setRemoteDescription(offer);
+          const sent = removeSnap ? strip(offer.sdp) : offer.sdp;
+          await b.setRemoteDescription({ type: "offer", sdp: sent });
           const answer = await b.createAnswer();
+          snap = read(sent) !== null && read(answer.sdp) !== null;
           await b.setLocalDescription(answer);
           await a.setRemoteDescription(answer);
         })().catch(fail);
@@ -216,11 +234,12 @@ await a.setRemoteDescription(answer);</code></pre>
     let ok = 0;
     for (let i = 0; i < n; i++) {
       try {
-        const ms = await openOnce();
-        samples.push(ms);
+        const sample = await openOnce(compare.checked && i % 2 === 1);
+        const { ms, snap } = sample;
+        samples.push(sample);
         ok++;
         render();
-        setStatus("run " + (i + 1) + "/" + n + " — opened in " + ms.toFixed(1) + " ms", "ok");
+        setStatus("run " + (i + 1) + "/" + n + " — opened in " + ms.toFixed(1) + " ms" + (snap ? " with SNAP" : " without SNAP"), "ok");
       } catch (err) {
         setStatus("run " + (i + 1) + "/" + n + " failed: " + (err && err.message ? err.message : err), "bad");
         break;
@@ -229,7 +248,7 @@ await a.setRemoteDescription(answer);</code></pre>
     runBtn.disabled = false;
     resetBtn.disabled = false;
     if (ok > 0) {
-      setStatus("done — " + ok + " channel(s) opened, median " + fmt(median(samples)), "ok");
+      setStatus("done — " + ok + " channel(s) opened, median " + fmt(median(samples.map((s) => s.ms))) + (samples.some((s) => s.snap) ? "" : "; SNAP was not used in any run"), "ok");
     }
     window.showcaseTelemetry?.assert("webrtc-openlatency-opened", ok > 0, { opened: ok, requested: n });
   }
