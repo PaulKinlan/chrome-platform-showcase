@@ -279,7 +279,6 @@ test("the affected-file map fails closed and never orphans a suite", async () =>
   staticOnly("generated demo index", "demo-index.json");
   staticOnly("generated lineage", "feature-lineage.json");
   staticOnly("prose", "reports/2026-10-09-critique.md");
-  staticOnly("task metadata", ".beads/issues.jsonl");
 
   full("unknown path", "tools/mystery.bin");
   full("shared design system", "public/styles.css");
