@@ -118,7 +118,6 @@ export const RULES = [
   // ---- docs, reports and task metadata: nothing behavioural ------------
   { pattern: "*.md", staticOnly: true, note: "prose" },
   { pattern: "reports/**", staticOnly: true, note: "generated report" },
-  { pattern: ".beads/**", staticOnly: true, note: "task metadata" },
 
   // ---- shared gate infrastructure: fail closed to the full gate --------
   { pattern: "package.json", all: true, note: "gate definition" },
