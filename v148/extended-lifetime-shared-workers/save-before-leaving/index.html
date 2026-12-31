@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Save Before Leaving — Extended lifetime shared workers — Chrome 148</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../demo.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v148/extended-lifetime-shared-workers/">&larr; Extended lifetime shared workers</a></p>
+  <header class="lede-block">
+    <p class="eyebrow">v148 · shared workers · the main use case</p>
+    <h1>Save Before Leaving</h1>
+    <p class="lede">A page that saves asynchronously while it is being closed loses the data. Here a framed page does that four ways, and only one of them reliably keeps your draft.</p>
+  </header>
+
+  <div class="banner" role="note">
+    <strong>On by default since Chrome 148.</strong> To test the old behaviour, start Chrome with <code>--disable-blink-features=SharedWorkerExtendedLifetime</code>. Other browsers ignore the option, so the worker stops with its last page.
+    <span class="support-line" id="support-line" role="status">Checking this browser&hellip;</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Edit the draft, then leave the page</h2>
+    <div class="controls">
+      <label class="field" for="strategy">How the page saves
+        <select id="strategy">
+          <option value="extended">Extended worker, connected at page load</option>
+          <option value="standard">Standard worker, connected at page load</option>
+          <option value="page">No worker, save in pagehide</option>
+          <option value="late">Extended worker, created in pagehide</option>
+        </select>
+      </label>
+      <button type="button" id="leave">Leave the page</button>
+      <button type="button" id="all" class="secondary">Try all four</button>
+    </div>
+    <iframe class="page" id="frame" title="Page with an unsaved draft"></iframe>
+    <div class="readout" id="readout" role="status">Loading the draft page&hellip;</div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="What was saved">
+      <table>
+        <caption>What was in IndexedDB 2 seconds after leaving</caption>
+        <thead><tr><th scope="col">How the page saved</th><th scope="col">Saved?</th><th scope="col">Characters</th><th scope="col">Compressed</th></tr></thead>
+        <tbody id="rows"><tr data-empty><td colspan="4">Nothing yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="show-code" data-code-label="Save Before Leaving">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p>The framed page listens for <code>pagehide</code>. The save compresses the draft, hashes it and writes it to IndexedDB. Each step needs a promise or an event, and an unloading page does not live long enough for them.</p>
+    <p>With a worker, the page only posts the draft. That is synchronous. The worker does the slow part, and <code>extendedLifetime: true</code> keeps it running after its last page has gone.</p>
+    <p>For a small payload that needs no preparation, <code>navigator.sendBeacon()</code> or <code>fetch()</code> with <code>keepalive</code> is simpler.</p>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p>Tested 30 December 2026 with Playwright on Chrome for Testing 162.0.8247.0 and 159.0.8154.112, Linux headless. Both gave the same results unless a line says otherwise.</p>
+    <ul>
+      <li>Connect when the page loads. An extended worker connected at load kept the draft every time.</li>
+      <li>An extended worker first created inside <code>pagehide</code> did not start. With no automation attached, it started in 0 of 6 navigations on each version, both from a file and from a <code>blob:</code> address. The proposal's own example creates it there, so do not copy that part.</li>
+      <li>A standard worker received the message and was stopped before it finished.</li>
+      <li>If you remove a frame instead of navigating it, a message posted in <code>pagehide</code> arrived 6 of 6 times on 159 and 0 of 6 on 162. Send important data earlier too, for example on <code>visibilitychange</code>.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="see-heading">
+    <h2 id="see-heading">See also</h2>
+    <ul>
+      <li><a href="../persistent-counter/">Persistent Counter</a>: the smallest comparison</li>
+      <li><a href="../keepalive-timer/">Keepalive Timer</a>: how long the worker is kept</li>
+      <li><a href="https://chromestatus.com/feature/5138641357373440" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworkeroptions-extendedlifetime" target="_blank" rel="noopener">HTML: extendedLifetime</a></li>
+      <li><a href="https://gist.github.com/domenic/c5bd38339f33b49120ae11b3b4af5b9b" target="_blank" rel="noopener">Explainer</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script type="module">
+import { announceSupport, control, until, wait } from "../lab.js";
+
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $("readout").textContent = text; };
+const label = (value) => $("strategy").querySelector(`[value="${value}"]`).textContent;
+const supported = announceSupport();
+let key;
+
+async function openDraft(strategy) {
+  const text = $("frame").contentDocument?.getElementById("draft")?.value;
+  key = `draft-${strategy}-${Date.now()}`;
+  const loaded = new Promise((resolve) => $("frame").addEventListener("load", resolve, { once: true }));
+  $("frame").src = `../draft.html?${new URLSearchParams({ strategy, key })}`;
+  await loaded;
+  const page = $("frame").contentDocument;
+  if (!await until(() => page.documentElement.dataset.ready)) throw new Error("The draft page could not connect to its worker.");
+  if (text) page.getElementById("draft").value = text;
+}
+
+// --- demo ---
+// The code that saves is in draft.html, worker.js and save.js. This page only
+// leaves the draft page and then looks in IndexedDB.
+async function leaveAndCheck(strategy) {
+  const page = $("frame").contentWindow;
+  const draft = page.document.getElementById("draft").value;
+  const left = new Promise((resolve) => $("frame").addEventListener("load", resolve, { once: true }));
+  page.location.href = new URL("../client.html", location.href);
+  await left;
+  await wait(2000);
+  const saved = await readSave(key);
+  await openDraft($("strategy").value);
+  $("frame").contentDocument.getElementById("draft").value = draft;
+  return saved;
+}
+// --- /demo ---
+
+function readSave(name) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("extended-lifetime-lab", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("saves");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("saves", "readwrite");
+      const request = transaction.objectStore("saves").get(name);
+      transaction.objectStore("saves").delete(name);
+      transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
+    };
+  });
+}
+
+async function run(strategy) {
+  say(`${label(strategy)}: leaving the page and waiting 2 seconds.`);
+  const saved = await leaveAndCheck(strategy);
+  $("rows").querySelector("[data-empty]")?.remove();
+  const row = document.createElement("tr");
+  const head = Object.assign(document.createElement("th"), { scope: "row", textContent: label(strategy) });
+  row.append(head);
+  for (const value of saved ? ["Yes", saved.characters, `${saved.bytes.byteLength} bytes`] : ["No", "", ""]) {
+    const cell = document.createElement("td");
+    cell.textContent = value;
+    if (value === "Yes") cell.className = "yes";
+    row.append(cell);
+  }
+  $("rows").prepend(row);
+  say(`${label(strategy)}: ${saved ? "the draft was saved." : "the draft was lost."}`);
+  if (strategy === "extended" && supported) {
+    window.showcaseTelemetry?.assert("extended-worker-saves-after-unload", Boolean(saved));
+  }
+  return Boolean(saved);
+}
+
+control($("leave"), say, () => run($("strategy").value));
+control($("all"), say, async () => {
+  const chosen = $("strategy").value;
+  const kept = [];
+  for (const { value } of [...$("strategy").options]) {
+    $("strategy").value = value;
+    await openDraft(value);
+    if (await run(value)) kept.push(label(value));
+  }
+  $("strategy").value = chosen;
+  await openDraft(chosen);
+  say(kept.length ? `Draft kept by: ${kept.join("; ")}.` : "None of the four kept the draft.");
+});
+$("strategy").addEventListener("change", () => openDraft($("strategy").value).then(() => say("Ready."), (error) => say(error.message)));
+openDraft($("strategy").value).then(() => say("Ready. Edit the draft, then leave the page."), (error) => say(error.message));
+</script>
+</body>
+</html>
