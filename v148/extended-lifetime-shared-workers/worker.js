@@ -14,11 +14,11 @@ let queue = [];
 let held = false;
 let sent = 0;
 
-const report = (type, detail = {}) =>
-  channel.postMessage({ type, name: self.name, id, startedAt, at: Date.now(), connections, count, queue, held, sent, ...detail });
+const state = () => ({ name: self.name, id, startedAt, at: Date.now(), connections, count, waiting: queue.length, held, sent });
+const report = (type, detail = {}) => channel.postMessage({ type, ...state(), ...detail });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-setInterval(() => report("beat"), 250);
+setInterval(() => report("beat"), 250); // small: the queue itself is never sent
 setInterval(() => { count++; }, 1000);
 
 self.onconnect = ({ ports: [port] }) => {
@@ -57,7 +57,7 @@ const commands = {
 
   enqueue({ item }) {
     queue.push(item);
-    report("queued");
+    report("queued", { item });
     drain();
   },
 

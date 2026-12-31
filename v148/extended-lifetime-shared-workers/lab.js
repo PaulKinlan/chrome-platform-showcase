@@ -90,6 +90,21 @@ export async function openClient(name, extendedLifetime, { onMessage, onError } 
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Repeats a page update, but only while somebody can see the page. */
+export function everyWhileVisible(ms, update) {
+  let timer;
+  const sync = () => {
+    clearInterval(timer);
+    if (document.hidden) return;
+    update();
+    timer = setInterval(update, ms);
+  };
+  document.addEventListener("visibilitychange", sync);
+  addEventListener("pagehide", () => clearInterval(timer));
+  addEventListener("pageshow", (event) => { if (event.persisted) sync(); });
+  sync();
+}
+
 export async function until(test, ms = 5000) {
   const end = performance.now() + ms;
   while (performance.now() < end) {
@@ -125,7 +140,25 @@ export function control(button, say, work) {
     } catch (error) {
       say(error.message);
     } finally {
-      button.removeAttribute("aria-disabled");
+      if (!button.hasAttribute("data-off")) button.removeAttribute("aria-disabled");
     }
   });
 }
+
+/**
+ * Switches controls off without the disabled attribute. The browser drops
+ * keyboard focus from a disabled button, so the reader would lose their place.
+ */
+export function setOff(off, ...controls) {
+  for (const control of controls) {
+    control.disabled = false;
+    control.toggleAttribute("data-off", off); // control() leaves these alone
+    if (off) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+  }
+}
+addEventListener("click", (event) => {
+  if (!event.target.closest?.('[aria-disabled="true"]')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);

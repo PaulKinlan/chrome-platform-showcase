@@ -2,7 +2,6 @@
 // The page puts its routing rules in this file's address, as ?rules=<JSON>.
 // New rules make a new address, so the browser installs a new worker for them.
 
-const CACHE = "router-timing-lab";
 const rules = JSON.parse(new URL(self.location).searchParams.get("rules") ?? "[]");
 let installError = null;
 

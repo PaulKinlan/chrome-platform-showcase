@@ -4,18 +4,32 @@
 // `?every=<ms>` sets the heartbeat interval. `/hold?ms=<n>` answers after a delay, so
 // a demo can leave the page while a fetch is still running.
 
-import { jsonResponse, randomBase64Url } from "../../lib/feature-servers/http-helpers.ts";
+import {
+  clampNumber,
+  jsonResponse,
+  randomBase64Url,
+} from "../../lib/feature-servers/http-helpers.ts";
 import { platform } from "../../lib/platform.ts";
 
-/** Reads a whole number from the query and keeps it between the two limits. */
-function numberParam(req: Request, name: string, fallback: number, min: number, max: number) {
-  const value = Number(new URL(req.url).searchParams.get(name) ?? fallback);
-  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
-}
+/** Longest time one request may be held. The state audit page asks for 800 ms. */
+const MAX_HOLD_MS = 1000;
+
+const param = (req: Request, name: string) => new URL(req.url).searchParams.get(name);
 
 async function holdResponse(req: Request): Promise<Response> {
-  const ms = numberParam(req, "ms", 1000, 0, 10_000);
-  await new Promise((resolve) => setTimeout(resolve, ms));
+  if (req.method !== "GET") {
+    return jsonResponse({ error: "Use GET." }, { status: 405, headers: { allow: "GET" } });
+  }
+  const ms = clampNumber(param(req, "ms"), 0, MAX_HOLD_MS, 800);
+  // Stop waiting when the client goes away.
+  await new Promise<void>((resolve) => {
+    if (req.signal.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    req.signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
   return jsonResponse({ heldFor: ms });
 }
 
@@ -27,7 +41,7 @@ function renderWebSocketBfcacheRoute(req: Request, sub: string): Response | null
 
   const { socket, response } = platform().upgradeWebSocket(req);
   const id = randomBase64Url(6);
-  const every = numberParam(req, "every", 3000, 250, 10_000);
+  const every = clampNumber(param(req, "every"), 500, 10_000, 3000);
   let seq = 0;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
 

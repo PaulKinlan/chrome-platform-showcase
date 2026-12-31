@@ -51,8 +51,8 @@ export function watch(zone, report) {
     zone.addEventListener(type, (event) => {
       const value = event.dataTransfer.dropEffect;
       noteSupport(event, value);
-      const record = { type, value, allowed: event.dataTransfer.effectAllowed, related: event.relatedTarget, count: 1 };
-      if (type === "dragover" && last?.type === type && last.value === value) {
+      const record = { type, value, scripted: !event.isTrusted, allowed: event.dataTransfer.effectAllowed, related: event.relatedTarget, count: 1 };
+      if (type === "dragover" && last?.type === type && last.value === value && last.scripted === !event.isTrusted) {
         last.count++;
         report(last, true);
         return;
@@ -66,7 +66,7 @@ export function watch(zone, report) {
 /** A log of drag events, newest first. */
 export function logTo(list, limit = 40) {
   return (name, record, repeated) => {
-    const text = `${name}: ${record.type}${record.count > 1 ? ` ×${record.count}` : ""} → "${record.value}"`;
+    const text = `${record.scripted ? "[script] " : ""}${name}: ${record.type}${record.count > 1 ? ` ×${record.count}` : ""} → "${record.value}"`;
     if (repeated) {
       list.firstElementChild.textContent = text;
       return;
@@ -88,4 +88,36 @@ export function row(values) {
     tr.append(cell);
   });
   return tr;
+}
+
+/** What a real drag reports on dragenter. Recorded in Chrome 159; 148 and 162 were the same. */
+export const REAL_DEFAULTS = { copy: "copy", move: "move", link: "link", copyMove: "move", copyLink: "copy", linkMove: "move", all: "copy", uninitialized: "copy", none: "none" };
+
+/**
+ * The path for keyboards, switches and anyone who cannot drag. It sends the
+ * same events to the same handlers, but from script, so the browser takes no
+ * part: it sets no default, and it ignores any value a handler sets.
+ * Handlers can tell the two apart with event.isTrusted.
+ */
+export function scriptDrag(source, zone, { child, setData } = {}) {
+  const dataTransfer = new DataTransfer();
+  setData?.(dataTransfer);
+  const send = (target, type, relatedTarget = null) => {
+    const cancelable = type !== "dragleave" && type !== "dragend";
+    const event = new DragEvent(type, { bubbles: true, composed: true, cancelable, dataTransfer, relatedTarget });
+    return !target.dispatchEvent(event); // true when a handler called preventDefault()
+  };
+  if (source) send(source, "dragstart");
+  send(zone, "dragenter");
+  let accepted = send(zone, "dragover");
+  if (child) {
+    send(child, "dragenter", zone);
+    send(zone, "dragleave", child);
+    send(zone, "dragleave");
+    send(zone, "dragenter");
+    accepted = send(zone, "dragover");
+  }
+  send(zone, accepted ? "drop" : "dragleave");
+  if (source) send(source, "dragend");
+  return { accepted, dropEffect: dataTransfer.dropEffect };
 }

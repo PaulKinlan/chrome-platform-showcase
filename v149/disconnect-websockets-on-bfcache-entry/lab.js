@@ -101,3 +101,20 @@ export function addRow(body, cells, { first = false } = {}) {
   body[first ? "prepend" : "append"](row);
   return row;
 }
+
+/**
+ * Switches controls off without the disabled attribute. The browser drops
+ * keyboard focus from a disabled button, so the reader would lose their place.
+ */
+export function setOff(off, ...controls) {
+  for (const control of controls) {
+    control.disabled = false;
+    if (off) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+  }
+}
+addEventListener("click", (event) => {
+  if (!event.target.closest?.('[aria-disabled="true"]')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);

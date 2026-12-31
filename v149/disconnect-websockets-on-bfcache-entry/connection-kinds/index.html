@@ -18,7 +18,7 @@
 
   <div class="banner" role="note">
     <strong>Listed for Chrome 149.</strong> Checked on by default in Chrome 159 and 162. No script property reports it, so this page finds out by leaving and coming back.
-    <span class="support-line" id="support-line">Not checked in this browser yet.</span>
+    <span class="support-line" id="support-line" role="status">Not checked in this browser yet.</span>
   </div>
 
   <section class="stage" aria-labelledby="demo-heading">
@@ -35,8 +35,9 @@
       </label>
       <button type="button" id="one">Try this one</button>
       <button type="button" id="all" class="secondary">Try all five</button>
+      <button type="button" id="cancel" class="secondary" aria-disabled="true">Stay on this page</button>
     </div>
-    <div class="readout" id="readout" role="status">Each trip takes about four seconds.</div>
+    <div class="readout" id="readout" role="status">Each trip takes about six seconds. The page leaves three seconds after you start.</div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="What each connection was told">
       <table style="min-inline-size: 38rem">
         <caption>What each connection was told</caption>
@@ -81,7 +82,7 @@
   <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
 </main>
 <script type="module">
-  import { addRow, leaveAndReturn, onReturn, opened, reportSupport, socketUrl, wait, why } from "../lab.js";
+  import { addRow, leaveAndReturn, onReturn, opened, reportSupport, socketUrl, wait, why, setOff } from "../lab.js";
 
   const $ = (id) => document.getElementById(id);
   const say = (text) => { $("readout").textContent = text; };
@@ -142,17 +143,17 @@
   // --- /demo ---
 
   let finishTrip = null;
-  onReturn((trip) => {
-    if (finishTrip) return finishTrip(trip);
-    const label = $("kind").querySelector(`[value="${trip.note}"]`)?.textContent ?? "This connection";
-    addRow($("rows"), [label, "A new load", "Gone with the page", "No", "Lost"]);
-    reportSupport(trip);
-    say(`${label} kept the page out of the cache, so it was loaded again. Reason: ${why(trip.reasons)}.`);
-  });
+  const labelOf = (kind) => $("kind").querySelector(`[value="${kind}"]`).textContent;
+  const done = []; // the rows so far, kept across a reload
+  function record(cells) {
+    done.push(cells);
+    addRow($("rows"), cells);
+  }
 
-  async function attempt(kind) {
-    const label = $("kind").querySelector(`[value="${kind}"]`).textContent;
-    say(`${label}: connecting, then leaving\u2026`);
+  let cancelled = false;
+  async function attempt(kind, rest, alive, before = "") {
+    const label = labelOf(kind);
+    say(`${before} ${label}: connecting. The page leaves in three seconds, unless you press \u201cStay on this page\u201d.`.trim());
     const told = [];
     let away = false;
     let echoed = false;
@@ -166,11 +167,15 @@
       else lastBefore = message.seq;
     };
     const link = await kinds[kind]((text) => told.push(text), hear);
-    await wait(700);
+    await wait(3000); // time to hear the message, and to stop
+    if (cancelled) {
+      link.stop();
+      return null;
+    }
     addEventListener("pagehide", () => { away = true; }, { once: true });
     const trip = await new Promise((resolve) => {
       finishTrip = resolve;
-      leaveAndReturn(1500, kind);
+      leaveAndReturn(1500, { kind, rest, rows: done, alive });
     });
     finishTrip = null;
     const backAt = performance.now();
@@ -182,27 +187,61 @@
     const missed = echoed
       ? (late ? `${late} arrived on return (numbers ${lastBefore + 1} to ${numbers[late - 1]})` : "None were due")
       : kind === "early" ? "None, it was closed" : "None arrived";
-    addRow($("rows"), [label, "The cache", told.join(", then ") || "Nothing", echoed ? "Yes" : "No", missed]);
+    record([label, "The cache", told.join(", then ") || "Nothing", echoed ? "Yes" : "No", missed]);
     link.stop();
     return echoed;
   }
 
   const buttons = [$("one"), $("all")];
-  async function run(names) {
-    for (const button of buttons) button.disabled = true;
-    const alive = [];
+  async function run(names, alive = [], before = "") {
+    cancelled = false;
+    setOff(true, ...buttons);
+    setOff(false, $("cancel"));
+    const many = names.length > 1 || before;
     try {
-      for (const name of names) if (await attempt(name)) alive.push(name);
-      say(names.length > 1
-        ? `All five tried. Still working after the return: ${alive.length ? alive.map((name) => $("kind").querySelector(`[value="${name}"]`).textContent).join(", ") : "none"}.`
+      for (const [index, name] of names.entries()) {
+        const works = await attempt(name, names.slice(index + 1), alive, index ? "" : before);
+        if (works) alive.push(name);
+        if (cancelled) break;
+      }
+      say(cancelled
+        ? "Stopped. The page stays here, and the results so far are kept."
+        : many
+        ? `All five tried. Still working after the return: ${alive.length ? alive.map(labelOf).join(", ") : "none"}.`
         : alive.length ? "It still works after the return." : "It no longer works, so the page has to reconnect.");
     } catch (error) {
       say(`That did not work: ${error.message ?? "the connection failed."}`);
     }
-    for (const button of buttons) button.disabled = false;
+    setOff(false, ...buttons);
+    setOff(true, $("cancel"));
   }
+  $("cancel").addEventListener("click", () => {
+    cancelled = true;
+    say("Stopping before the page leaves.");
+  });
   $("one").addEventListener("click", () => run([$("kind").value]));
   $("all").addEventListener("click", () => run([...$("kind").options].map((option) => option.value)));
+
+  // Last, because after a reload this runs at once and carries on with the queue.
+  onReturn((trip) => {
+    if (finishTrip) return finishTrip(trip);
+    if (!trip.note) return;
+    // The page was loaded again. Put the earlier results back and carry on.
+    const { kind, rest, rows, alive } = trip.note;
+    for (const cells of rows) record(cells);
+    const label = labelOf(kind);
+    record([label, "A new load", "Gone with the page", "No", "Lost"]);
+    reportSupport(trip);
+    const blamed = trip.reasons.some((reason) => /^websocket/i.test(reason));
+    const cause = blamed
+      ? "The browser names the open connection as a reason."
+      : trip.reasons.length
+      ? "The browser does not name the connection, so something else may be the cause."
+      : "The browser gave no reason, so this does not show that the connection caused it.";
+    const summary = `${label}: the page was loaded again, not taken from the cache. Reason given: ${why(trip.reasons)}. ${cause}`;
+    say(summary);
+    if (rest.length) run(rest, alive, summary);
+  });
 </script>
 </body>
 </html>

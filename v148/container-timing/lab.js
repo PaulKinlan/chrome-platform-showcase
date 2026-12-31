@@ -3,6 +3,9 @@
 
 export const supported = PerformanceObserver.supportedEntryTypes?.includes("container") ?? false;
 const canFallBack = PerformanceObserver.supportedEntryTypes?.includes("element") ?? false;
+/** False when the browser has neither API. A missing entry then proves nothing. */
+export const canMeasure = supported || canFallBack;
+export const UNMEASURED = "This browser cannot report paint times, so there is nothing to measure here. See the flag above.";
 
 /** Says which source the page uses, and records it once for telemetry. */
 export function announceSupport({ fallback = true, without = "so this page cannot show results here" } = {}) {
@@ -41,12 +44,15 @@ export function watch(callback) {
   return () => observer.disconnect();
 }
 
-/** Create an element. Text and images also get elementtiming for the fallback. */
+/**
+ * Create an element. Text and images also get elementtiming for the fallback.
+ * Pass leaf: false for large numbers of rows, which would each send an entry.
+ */
 export function make(tag, props = {}, ...children) {
   const el = document.createElement(tag);
-  const { containertiming, ...rest } = props;
+  const { containertiming, leaf = tag === "p" || tag === "img", ...rest } = props;
   if (containertiming !== undefined) el.setAttribute("containertiming", containertiming);
-  if (tag === "p" || tag === "img") el.setAttribute("elementtiming", "leaf");
+  if (leaf && !supported) el.setAttribute("elementtiming", "leaf");
   Object.assign(el, rest);
   el.append(...children);
   return el;
@@ -73,10 +79,17 @@ export async function image(width, height, alt = "") {
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 export const ms = (value) => `${Math.round(value)} ms`;
 
-/** First paints outside the window are never reported, so bring the demo into view first. */
+/**
+ * First paints outside the window are never reported, so bring the demo into
+ * view first. Scroll no further than needed, and keep the pressed button visible.
+ */
 export function show(el) {
   const box = el.getBoundingClientRect();
-  if (box.top < 0 || box.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: "instant" });
+  if (box.top >= 0 && box.bottom <= innerHeight) return;
+  const button = document.activeElement?.closest("button")?.getBoundingClientRect();
+  const needed = box.top < 0 ? box.top : box.bottom - innerHeight;
+  const allowed = button ? Math.min(needed, Math.max(0, button.top - 8)) : needed;
+  scrollBy({ top: allowed, behavior: "instant" });
 }
 
 /** A row whose first cell is a header. Values may be text or elements. */
@@ -91,3 +104,20 @@ export function row(values) {
   });
   return tr;
 }
+
+/**
+ * Switches controls off without the disabled attribute. The browser drops
+ * keyboard focus from a disabled button, so the reader would lose their place.
+ */
+export function setOff(off, ...controls) {
+  for (const control of controls) {
+    control.disabled = false;
+    if (off) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+  }
+}
+addEventListener("click", (event) => {
+  if (!event.target.closest?.('[aria-disabled="true"]')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);

@@ -15,11 +15,17 @@ if (hasLoAF) {
   observer.observe({ type: "long-animation-frame" });
 }
 
-setInterval(() => {
-  const now = performance.now();
-  if (now - lastTick > TASK_LIMIT) lateTicks.push(now - lastTick);
-  lastTick = now;
-}, TICK_MS);
+// The tick runs only during a test, from "reset" until the report is sent.
+let ticker = 0;
+function startTick() {
+  clearInterval(ticker);
+  lastTick = performance.now();
+  ticker = setInterval(() => {
+    const now = performance.now();
+    if (now - lastTick > TASK_LIMIT) lateTicks.push(now - lastTick);
+    lastTick = now;
+  }, TICK_MS);
+}
 
 function busy(ms) {
   const end = performance.now() + ms;
@@ -59,6 +65,7 @@ self.onmessage = ({ data }) => {
     observer?.takeRecords();
     entries = [];
     firstStart = null;
+    startTick();
     self.postMessage({ type: "reset" });
   } else if (data.type === "task") {
     firstStart ??= performance.now();
@@ -69,6 +76,7 @@ self.onmessage = ({ data }) => {
     // The entry is delivered after the worker has gone idle, so wait for it.
     const from = firstStart;
     setTimeout(() => {
+      clearInterval(ticker);
       if (observer) entries.push(...observer.takeRecords());
       const mine = entries.filter((e) => from !== null && e.startTime + e.duration >= from);
       self.postMessage({ type: "report", hasLoAF, slowTasks, lateTicks, entries: mine.map(describe) });
