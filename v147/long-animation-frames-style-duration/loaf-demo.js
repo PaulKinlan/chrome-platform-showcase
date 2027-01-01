@@ -83,22 +83,22 @@
       [
         "entry.styleDuration",
         support.styleDuration,
-        "Origin-trial split style calculation duration on the LoAF entry.",
+        "Split style calculation duration on the LoAF entry.",
       ],
       [
         "entry.layoutDuration",
         support.layoutDuration,
-        "Origin-trial split layout duration on the LoAF entry.",
+        "Split layout duration on the LoAF entry.",
       ],
       [
         "script.forcedStyleDuration",
         support.forcedStyleDuration,
-        "Origin-trial forced style duration on each script attribution.",
+        "Forced style duration on each script attribution.",
       ],
       [
         "script.forcedLayoutDuration",
         support.forcedLayoutDuration,
-        "Origin-trial forced layout duration on each script attribution.",
+        "Forced layout duration on each script attribution.",
       ],
     ];
     const panel = el("section", { class: "support-panel" }, [
@@ -142,10 +142,17 @@
     const duration = Number(entry.duration ?? 0);
     const styleDuration = entry.styleDuration ?? null;
     const layoutDuration = entry.layoutDuration ?? null;
-    const forcedStyleDuration = sumScriptField(entry, "forcedStyleDuration") || null;
-    const forcedLayoutDuration = sumScriptField(entry, "forcedLayoutDuration") || null;
-    const forcedStyleAndLayoutDuration = sumScriptField(entry, "forcedStyleAndLayoutDuration") ||
-      null;
+    // Zero is a real answer here. Only a missing field is "unavailable".
+    const support = fieldSupport();
+    const forcedStyleDuration = support.forcedStyleDuration
+      ? sumScriptField(entry, "forcedStyleDuration")
+      : null;
+    const forcedLayoutDuration = support.forcedLayoutDuration
+      ? sumScriptField(entry, "forcedLayoutDuration")
+      : null;
+    const forcedStyleAndLayoutDuration = support.forcedStyleAndLayoutDuration
+      ? sumScriptField(entry, "forcedStyleAndLayoutDuration")
+      : null;
     const combinedWindow = combinedStyleLayoutWindow(entry);
     const splitTotal = Number(styleDuration ?? 0) +
       Number(layoutDuration ?? 0) +
@@ -184,22 +191,22 @@
       [
         "styleDuration",
         ms(summary.styleDuration),
-        "Origin-trial field on PerformanceLongAnimationFrameTiming.",
+        "Split field on PerformanceLongAnimationFrameTiming.",
       ],
       [
         "layoutDuration",
         ms(summary.layoutDuration),
-        "Origin-trial field on PerformanceLongAnimationFrameTiming.",
+        "Split field on PerformanceLongAnimationFrameTiming.",
       ],
       [
         "forcedStyleDuration",
         ms(summary.forcedStyleDuration),
-        "Origin-trial field summed from entry.scripts[].",
+        "Split field summed from entry.scripts[].",
       ],
       [
         "forcedLayoutDuration",
         ms(summary.forcedLayoutDuration),
-        "Origin-trial field summed from entry.scripts[].",
+        "Split field summed from entry.scripts[].",
       ],
       [
         "forcedStyleAndLayoutDuration",
@@ -287,6 +294,10 @@
     }
   }
 
+  // Boxes that must stay in the page until the browser has drawn the frame.
+  // Removing them earlier would also remove the style work we want to see.
+  const pendingHosts = [];
+
   function makeHost() {
     const host = el("div", { class: "hidden-workload", "aria-hidden": "true" });
     document.body.append(host);
@@ -318,10 +329,10 @@
       for (let i = 0; i < nodes.length; i++) {
         nodes[i].className = `loaf-style-${(i + round * 17) % count}`;
       }
-      void getComputedStyle(nodes[round % nodes.length]).letterSpacing;
     }
     spin(55 + intensity * 0.9);
-    host.remove();
+    // No reads, so the browser does this style work itself: styleDuration.
+    pendingHosts.push(host);
   }
 
   function layoutWork(intensity) {
@@ -390,6 +401,7 @@
     performance.mark(`${mark}-end`);
     performance.measure(mark, `${mark}-start`, `${mark}-end`);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const host of pendingHosts.splice(0)) host.remove();
     await new Promise((resolve) => setTimeout(resolve, 700));
     if (observer) observer.disconnect();
     const selected = entries.reduce(
@@ -410,7 +422,7 @@
     const summary = result.summary;
     const status = summary
       ? summary.splitAvailable
-        ? "Origin-trial split fields were present on this LoAF entry."
+        ? "The split style and layout fields are present on this LoAF entry."
         : "LoAF entry captured, but this browser exposed only baseline combined style/layout timing."
       : "No LoAF entry arrived; showing the explicit performance.measure() fallback for the same workload.";
     return [
@@ -428,10 +440,18 @@
   }
 
   function setBusy(buttons, busy) {
+    // A disabled button loses keyboard focus, so it is only marked as busy.
     for (const button of buttons) {
-      button.disabled = busy;
+      if (busy) button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
     }
   }
+
+  addEventListener("click", (event) => {
+    if (!event.target.closest?.('[aria-disabled="true"]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   function initCompatibility(root) {
     renderSupport(root);
@@ -650,8 +670,8 @@ observer.observe({ type: "long-animation-frame", buffered: true });`;
       el("div", { class: "metric-grid" }, [
         metric("runs", "0"),
         metric("max duration", "0.0 ms"),
-        metric("max style split", "0.0 ms"),
-        metric("max layout split", "0.0 ms"),
+        metric("max style, own + forced", "0.0 ms"),
+        metric("max layout, own + forced", "0.0 ms"),
         metric("fallback runs", "0"),
       ]),
       el("p", { class: "status-line", text: "Ready." }),
@@ -686,8 +706,16 @@ observer.observe({ type: "long-animation-frame", buffered: true });`;
         }, 0);
       state.runs++;
       state.max = Math.max(state.max, result.summary?.duration ?? result.manualDuration);
-      state.maxStyle = Math.max(state.maxStyle, Number(result.summary?.styleDuration ?? 0));
-      state.maxLayout = Math.max(state.maxLayout, Number(result.summary?.layoutDuration ?? 0));
+      state.maxStyle = Math.max(
+        state.maxStyle,
+        Number(result.summary?.styleDuration ?? 0) +
+          Number(result.summary?.forcedStyleDuration ?? 0),
+      );
+      state.maxLayout = Math.max(
+        state.maxLayout,
+        Number(result.summary?.layoutDuration ?? 0) +
+          Number(result.summary?.forcedLayoutDuration ?? 0),
+      );
       if (!result.summary?.splitAvailable) state.fallback++;
       updateBudgetStats(stats, state);
       output.prepend(resultCard(result));
@@ -738,7 +766,7 @@ observer.observe({ type: "long-animation-frame", buffered: true });`;
         ),
         scenario(
           "complex recalc",
-          "Many selector matches and computed-style reads.",
+          "Style changes with a computed-style read after each one.",
           "run complex",
           "complex",
         ),
@@ -824,9 +852,10 @@ observer.observe({ type: "long-animation-frame", buffered: true });`;
       const summary = entry.summary;
       const duration = summary?.duration ?? entry.manualDuration;
       const style = summary?.splitAvailable
-        ? Number(summary.styleDuration ?? 0)
+        ? Number(summary.styleDuration ?? 0) + Number(summary.forcedStyleDuration ?? 0)
         : Number(summary?.combinedWindow ?? entry.manualDuration);
-      const layout = Number(summary?.layoutDuration ?? 0);
+      const layout = Number(summary?.layoutDuration ?? 0) +
+        Number(summary?.forcedLayoutDuration ?? 0);
       const totalHeight = Math.max(4, duration / max * (height - 42));
       const styleHeight = style / max * (height - 42);
       const layoutHeight = layout / max * (height - 42);
