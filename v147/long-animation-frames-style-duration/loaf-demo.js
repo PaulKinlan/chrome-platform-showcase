@@ -604,7 +604,7 @@ observer.observe({ type: "long-animation-frame", buffered: true });`;
       el("div", { class: "scenario-grid" }, [
         scenario(
           "style-heavy workload",
-          "Changes many classes and forces selector matching.",
+          "Changes many classes, so the browser must match selectors again.",
           "run style workload",
           "style",
         ),
