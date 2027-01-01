@@ -3,7 +3,23 @@
 // New rules make a new address, so the browser installs a new worker for them.
 
 const rules = JSON.parse(new URL(self.location).searchParams.get("rules") ?? "[]");
-let installError = null;
+// The browser can stop this worker and start it again without a new install event.
+// A failed install is therefore kept in a cache, under this file's own address.
+const OUTCOMES = "router-install-outcomes";
+
+async function saveOutcome(error) {
+  const cache = await caches.open(OUTCOMES);
+  await cache.delete(self.location.href);
+  if (!error) return;
+  await cache.put(self.location.href, new Response(`${error.name}: ${error.message}`));
+  const saved = await cache.keys();
+  for (const old of saved.slice(0, -20)) await cache.delete(old);
+}
+
+async function readOutcome() {
+  const saved = await (await caches.open(OUTCOMES)).match(self.location.href);
+  return saved ? saved.text() : null;
+}
 
 // --- demo ---
 self.addEventListener("install", (event) => {
@@ -12,7 +28,7 @@ self.addEventListener("install", (event) => {
     if (!event.addRoutes) throw new Error("no addRoutes");
     // Rules can only be added during install, and the first match wins.
     if (rules.length) await event.addRoutes(rules);
-  })().catch((error) => { installError = `${error.name}: ${error.message}`; }));
+  })().then(() => saveOutcome(null), saveOutcome));
 });
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -31,5 +47,6 @@ self.addEventListener("fetch", (event) => {
 // --- /demo ---
 
 self.addEventListener("message", (event) => {
-  if (event.data === "install-error") event.ports[0].postMessage(installError);
+  if (event.data !== "install-error") return;
+  event.waitUntil(readOutcome().then((outcome) => event.ports[0].postMessage(outcome)));
 });
