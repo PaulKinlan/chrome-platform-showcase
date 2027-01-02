@@ -26,6 +26,9 @@
     .step.seen { border-color: var(--accent-emerald); background: var(--bg-paper); }
     .step.seen .num { color: var(--accent-emerald); }
     output { display: block; border: 2px solid var(--border-black); background: var(--bg-stone); color: var(--text-charcoal); padding: var(--space-3); font-size: 0.9rem; }
+    .check { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+    .check input { inline-size: 1.25rem; block-size: 1.25rem; min-height: 0; margin: 0; flex: none; }
+    [aria-disabled="true"] { background: var(--bg-stone); color: var(--text-charcoal); border: 2px dashed var(--border-black); cursor: not-allowed; }
   </style>
 </head>
 <body>
@@ -40,6 +43,7 @@
   <section class="stage" aria-labelledby="run-title">
     <h2 id="run-title">Trigger a breakpoint crossing</h2>
     <iframe id="stage" src="../stage.html" title="A frame whose width crosses a media query breakpoint"></iframe>
+    <label class="check"><input type="checkbox" id="flush" checked> <span>Read a computed style straight after the change</span></label>
     <div class="buttons">
       <button type="button" id="run">Cross the breakpoint</button>
       <button type="button" id="clear">Clear the record</button>
@@ -67,6 +71,15 @@
     <p class="note">The specification's order is fixed; what varies between engines is whether an event created during an early step is dispatched by the later step in the <em>same</em> pass. That is the whole of this change, and it is why the frame column matters more than the millisecond column.</p>
   </section>
 
+  <section class="stage" aria-labelledby="findings-title">
+    <h2 id="findings-title">Findings</h2>
+    <p>Measured 29 December 2026 on Chrome for Testing 162.0.8245.0 and 159.0.8154.112, Linux headless.</p>
+    <ul>
+      <li>With the computed style read, the resize, the media query change and <code>transitionrun</code> all came before the first animation frame callback.</li>
+      <li>Without it, <code>transitionrun</code> came after that callback, in the next iteration.</li>
+    </ul>
+  </section>
+
   <section><h2>see also</h2><ul>
     <li><a href="https://chromestatus.com/feature/6312504658624512" target="_blank" rel="noopener">ChromeStatus entry</a></li>
     <li><a href="https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model" target="_blank" rel="noopener">HTML: the event loop processing model</a></li>
@@ -78,6 +91,20 @@
 </main>
 <script src="/public/demo-telemetry.js" defer></script>
 <script>
+  /* A disabled button drops keyboard focus, so busy buttons use aria-disabled. */
+  function setOff(off, ...controls) {
+    for (const control of controls) {
+      control.disabled = false;
+      if (off) control.setAttribute("aria-disabled", "true");
+      else control.removeAttribute("aria-disabled");
+    }
+  }
+  addEventListener("click", (event) => {
+    if (!event.target.closest?.('[aria-disabled="true"]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
 (() => {
   'use strict';
   const LOG = '[dispatch-timing:order]';
@@ -166,7 +193,7 @@
     if (running) return;
     running = true;
     const button = document.getElementById('run');
-    button.disabled = true;
+    setOff(true, button);
     record = [];
     frames = 0;
 
@@ -181,10 +208,12 @@
     panel.style.transition = '';
     void view.getComputedStyle(panel).opacity;
 
-    const query = view.matchMedia('(min-width: 420px)');
+    const query = view.matchMedia('(min-width: 240px)');
     const onChange = () => {
       note('mediaQueryList change', 'mq');
       panel.classList.add('lit');
+      // Create the transition now, rather than at the next style update.
+      if (document.getElementById('flush').checked) void view.getComputedStyle(panel).opacity;
     };
     const onRun = (event) => note(`transitionrun (${event.propertyName})`, 'animations');
     const onStart = (event) => note(`transitionstart (${event.propertyName})`, 'animations');
@@ -218,7 +247,7 @@
         ? 'The media query change was reported but no transition ran, so the class change did not produce one.'
         : run.frame === change.frame
         ? `The change was reported and transitionrun followed in the same rendering iteration — both at frame ${change.frame}, ${(run.ms - change.ms).toFixed(1)} ms apart, with no animation frame callback in between. That is the aligned behaviour.`
-        : `The change was reported at frame ${change.frame} and transitionrun did not arrive until frame ${run.frame}: an animation frame callback ran in between, so the dispatch was deferred to the next rendering iteration. The specification puts both in the same pass, and Gecko and WebKit already do.`;
+        : `The change was reported at frame ${change.frame} and transitionrun did not arrive until frame ${run.frame}, in the next rendering iteration. ` + (document.getElementById('flush').checked ? 'The transition already existed, so this browser does not have the Chrome 153 change.' : 'The transition did not exist until the browser updated styles, after the animation events step. That is what the specification asks for.');
 
       console.log(`${LOG} change=frame${change?.frame} run=frame${run?.frame} entries=${record.length}`);
       globalThis.showcaseTelemetry?.assert('iteration-recorded', true, {
@@ -226,14 +255,14 @@
         changeFrame: change?.frame ?? null,
         runFrame: run?.frame ?? null,
       });
-      button.disabled = false;
+      setOff(false, button);
       running = false;
     };
 
     origin = performance.now();
     // Flip the frame across the breakpoint; the media query change is reported
     // during a rendering iteration, which is where the recording begins.
-    frame.style.maxWidth = query.matches ? '360px' : '';
+    frame.style.maxWidth = query.matches ? '200px' : '';
     view.requestAnimationFrame(tick);
   });
 

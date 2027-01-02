@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connection Kinds — WebSockets and BFCache — Chrome 149</title>
+  <link rel="stylesheet" href="/public/styles.css">
+  <link rel="stylesheet" href="../demo.css">
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/v149/disconnect-websockets-on-bfcache-entry/">&larr; Disconnect WebSockets on BFCache entry</a></p>
+  <header class="lede-block">
+    <p class="eyebrow">v149 · back/forward cache · matrix</p>
+    <h1>Connection Kinds</h1>
+    <p class="lede">Not every connection is treated the same. This runs a real trip for each of five kinds and records what the page is told, and whether the connection still works.</p>
+  </header>
+
+  <div class="banner" role="note">
+    <strong>Listed for Chrome 149.</strong> Checked on by default in Chrome 159 and 162. No script property reports it, so this page finds out by leaving and coming back.
+    <span class="support-line" id="support-line" role="status">Not checked in this browser yet.</span>
+  </div>
+
+  <section class="stage" aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Five connections, five trips</h2>
+    <div class="controls">
+      <label class="field">Connection
+        <select id="kind">
+          <option value="page">WebSocket in the page</option>
+          <option value="frame">WebSocket in a frame</option>
+          <option value="worker">WebSocket in a worker</option>
+          <option value="early">WebSocket closed in pagehide</option>
+          <option value="stream">WebSocketStream</option>
+        </select>
+      </label>
+      <button type="button" id="one">Try this one</button>
+      <button type="button" id="all" class="secondary">Try all five</button>
+      <button type="button" id="cancel" class="secondary" aria-disabled="true">Stay on this page</button>
+    </div>
+    <div class="readout" id="readout" role="status">Each trip takes about six seconds. The page leaves three seconds after you start.</div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="What each connection was told">
+      <table style="min-inline-size: 38rem">
+        <caption>What each connection was told</caption>
+        <thead><tr><th scope="col">Connection</th><th scope="col">Page came from</th><th scope="col">What it was told</th><th scope="col">Still works</th><th scope="col">Server messages sent while away</th></tr></thead>
+        <tbody id="rows"><tr data-empty><td colspan="5">No trips yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="show-code" data-code-label="Connection Kinds">
+    <summary>Show the code (live page source)</summary>
+  </details>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p>The server sends a numbered message every half second. After the return, the page sends one message and waits for the echo, then checks which numbers arrived late.</p>
+    <p>Closing the socket yourself in <code>pagehide</code> tells the server straight away, and gives a clean close with your own code. The page is still cached.</p>
+  </section>
+
+  <section aria-labelledby="findings-heading">
+    <h2 id="findings-heading">Findings</h2>
+    <p>Tested 29 December 2026 with Playwright on Chrome for Testing 162.0.8245.0 and 159.0.8154.112, Linux headless. Both gave the same results.</p>
+    <ul>
+      <li>Sockets in the page, a frame and a worker all got <code>error</code> and then <code>close</code> with code 1006. Messages sent while the page was cached never arrived.</li>
+      <li>A socket closed in <code>pagehide</code> reported a clean close with code 1000, and a test server got it within 1 ms of <code>pagehide</code>. The page sometimes saw that event before it was frozen and sometimes after the return.</li>
+      <li>The <code>WebSocketStream</code> was never closed. After 12 seconds away, all 12 messages the server had sent arrived at once, and new writes reached the server.</li>
+      <li>With the old behaviour switched on, all of them except the one closed early kept the page out of the cache, <code>WebSocketStream</code> included.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="see-heading">
+    <h2 id="see-heading">See also</h2>
+    <ul>
+      <li><a href="../connection-lifecycle/">Connection Lifecycle Observer</a>: every event, in order</li>
+      <li><a href="../bfcache-eligibility/">BFCache Eligibility Checker</a>: what keeps a page out of the cache</li>
+      <li><a href="https://chromestatus.com/feature/5068439115923456" target="_blank" rel="noopener">ChromeStatus entry</a></li>
+      <li><a href="https://github.com/whatwg/html/pull/12349" target="_blank" rel="noopener">HTML standard change</a></li>
+      <li><a href="https://web.dev/articles/bfcache" target="_blank" rel="noopener">web.dev: Back/forward cache</a></li>
+    </ul>
+  </section>
+
+  <footer class="byline">made by <a href="https://paul.kinlan.me/" target="_blank" rel="noopener">Paul Kinlan</a></footer>
+</main>
+<script type="module">
+  import { addRow, leaveAndReturn, onReturn, opened, reportSupport, socketUrl, wait, why, setOff } from "../lab.js";
+
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $("readout").textContent = text; };
+  const EVERY = 500;
+
+  // --- demo ---
+  // Each kind returns { send, stop } and reports what happens through tell() and hear().
+  const kinds = {
+    page: (tell, hear) => watch(new WebSocket(socketUrl(EVERY)), tell, hear),
+    early: (tell, hear) => {
+      addEventListener("pagehide", () => socket.close(1000, "page hidden"), { once: true });
+      const socket = new WebSocket(socketUrl(EVERY));
+      return watch(socket, tell, hear);
+    },
+    frame: async (tell, hear) => {
+      const frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.title = "Holds a socket for the demo";
+      document.body.append(frame);
+      const link = await watch(new frame.contentWindow.WebSocket(socketUrl(EVERY)), tell, hear);
+      return { ...link, stop: () => { link.stop(); frame.remove(); } };
+    },
+    worker: async (tell, hear) => {
+      const code = `const s = new WebSocket("${socketUrl(EVERY)}");
+        s.onopen = () => postMessage({ open: true });
+        s.onmessage = (e) => postMessage({ data: e.data });
+        s.onerror = () => postMessage({ told: "error" });
+        s.onclose = (e) => postMessage({ told: "close " + e.code });
+        onmessage = (e) => s.send(e.data);`;
+      const worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+      await new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }) => {
+          if (data.open) resolve();
+          if (data.data) hear(data.data);
+          if (data.told) { tell(data.told); reject(new Error("The worker could not connect.")); }
+        };
+      });
+      return { send: (text) => worker.postMessage(text), stop: () => worker.terminate() };
+    },
+    stream: async (tell, hear) => {
+      if (!("WebSocketStream" in window)) throw new Error("This browser has no WebSocketStream.");
+      const stream = new WebSocketStream(socketUrl(EVERY));
+      const { readable, writable } = await stream.opened;
+      stream.closed.then(({ closeCode }) => tell(`closed ${closeCode}`), (error) => tell(`closed: ${error.name}`));
+      readable.pipeTo(new WritableStream({ write: hear })).catch(() => {});
+      const writer = writable.getWriter();
+      return { send: (text) => writer.write(text), stop: () => stream.close() };
+    },
+  };
+
+  async function watch(socket, tell, hear) {
+    socket.addEventListener("message", (event) => hear(event.data));
+    socket.addEventListener("error", () => tell("error"));
+    socket.addEventListener("close", (event) => tell(`close ${event.code}`));
+    await opened(socket);
+    return { send: (text) => socket.send(text), stop: () => socket.close() };
+  }
+  // --- /demo ---
+
+  let finishTrip = null;
+  const labelOf = (kind) => $("kind").querySelector(`[value="${kind}"]`).textContent;
+  const done = []; // the rows so far, kept across a reload
+  function record(cells) {
+    done.push(cells);
+    addRow($("rows"), cells);
+  }
+
+  let cancelled = false;
+  async function attempt(kind, rest, alive, before = "") {
+    const label = labelOf(kind);
+    say(`${before} ${label}: connecting. The page leaves in three seconds, unless you press \u201cStay on this page\u201d.`.trim());
+    const told = [];
+    let away = false;
+    let echoed = false;
+    let lastBefore = 0;
+    const numbers = [];
+    const hear = (text) => {
+      const message = JSON.parse(text);
+      if (message.type === "echo") echoed = true;
+      if (message.type !== "heartbeat") return;
+      if (away) numbers.push(message.seq);
+      else lastBefore = message.seq;
+    };
+    const link = await kinds[kind]((text) => told.push(text), hear);
+    await wait(3000); // time to hear the message, and to stop
+    if (cancelled) {
+      link.stop();
+      return null;
+    }
+    addEventListener("pagehide", () => { away = true; }, { once: true });
+    const trip = await new Promise((resolve) => {
+      finishTrip = resolve;
+      leaveAndReturn(1500, { kind, rest, rows: done, alive });
+    });
+    finishTrip = null;
+    const backAt = performance.now();
+    await wait(200);
+    const late = numbers.length;
+    await link.send("are you there?");
+    while (!echoed && performance.now() - backAt < 1500) await wait(50);
+    if (kind !== "early") reportSupport(trip);
+    const missed = echoed
+      ? (late ? `${late} arrived on return (numbers ${lastBefore + 1} to ${numbers[late - 1]})` : "None were due")
+      : kind === "early" ? "None, it was closed" : "None arrived";
+    record([label, "The cache", told.join(", then ") || "Nothing", echoed ? "Yes" : "No", missed]);
+    link.stop();
+    return echoed;
+  }
+
+  const buttons = [$("one"), $("all")];
+  async function run(names, alive = [], before = "") {
+    cancelled = false;
+    setOff(true, ...buttons);
+    setOff(false, $("cancel"));
+    const many = names.length > 1 || before;
+    try {
+      for (const [index, name] of names.entries()) {
+        const works = await attempt(name, names.slice(index + 1), alive, index ? "" : before);
+        if (works) alive.push(name);
+        if (cancelled) break;
+      }
+      say(cancelled
+        ? "Stopped. The page stays here, and the results so far are kept."
+        : many
+        ? `All five tried. Still working after the return: ${alive.length ? alive.map(labelOf).join(", ") : "none"}.`
+        : alive.length ? "It still works after the return." : "It no longer works, so the page has to reconnect.");
+    } catch (error) {
+      say(`That did not work: ${error.message ?? "the connection failed."}`);
+    }
+    setOff(false, ...buttons);
+    setOff(true, $("cancel"));
+  }
+  $("cancel").addEventListener("click", () => {
+    cancelled = true;
+    say("Stopping before the page leaves.");
+  });
+  $("one").addEventListener("click", () => run([$("kind").value]));
+  $("all").addEventListener("click", () => run([...$("kind").options].map((option) => option.value)));
+
+  // Last, because after a reload this runs at once and carries on with the queue.
+  onReturn((trip) => {
+    if (finishTrip) return finishTrip(trip);
+    if (!trip.note) return;
+    // The page was loaded again. Put the earlier results back and carry on.
+    const { kind, rest, rows, alive } = trip.note;
+    for (const cells of rows) record(cells);
+    const label = labelOf(kind);
+    record([label, "A new load", "Gone with the page", "No", "Lost"]);
+    reportSupport(trip);
+    const blamed = trip.reasons.some((reason) => /^websocket/i.test(reason));
+    const cause = blamed
+      ? "The browser names the open connection as a reason."
+      : trip.reasons.length
+      ? "The browser does not name the connection, so something else may be the cause."
+      : "The browser gave no reason, so this does not show that the connection caused it.";
+    const summary = `${label}: the page was loaded again, not taken from the cache. Reason given: ${why(trip.reasons)}. ${cause}`;
+    say(summary);
+    if (rest.length) run(rest, alive, summary);
+  });
+</script>
+</body>
+</html>
