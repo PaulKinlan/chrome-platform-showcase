@@ -113,10 +113,12 @@ export function tests({ steps, show, done }) {
     try {
       status.textContent = "Starting the workers.";
       await Promise.all(list.filter((step) => step.again === undefined).map(register));
+      controller.signal.throwIfAborted();
       await countDown(controller.signal);
       const framed = list.filter((step) => step.framed);
       const results = [];
-      for (const step of framed) results.push({ ...await loadFrame(step), step });
+      for (const step of framed) results.push({ ...await loadFrame(step, controller.signal), step });
+      controller.signal.throwIfAborted();
       save({
         home: location.pathname,
         steps: [...framed, ...list.filter((step) => !step.framed)],
@@ -157,7 +159,7 @@ export function tests({ steps, show, done }) {
   }
 }
 
-function loadFrame(step) {
+function loadFrame(step, signal) {
   return new Promise((resolve, reject) => {
     const frame = document.createElement("iframe");
     frame.title = "Test page in a frame";
@@ -169,9 +171,12 @@ function loadFrame(step) {
     const finish = (settle, value) => {
       clearTimeout(timer);
       removeEventListener("message", onMessage);
+      signal.removeEventListener("abort", onAbort);
       frame.remove();
       settle(value);
     };
+    const onAbort = () => finish(reject, signal.reason);
+    signal.addEventListener("abort", onAbort);
     addEventListener("message", onMessage);
     $("frames").append(frame);
   });
